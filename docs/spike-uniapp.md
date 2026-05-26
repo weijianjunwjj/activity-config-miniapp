@@ -1,0 +1,129 @@
+# Spike: vue-page-scope on uni-app
+
+本文件按 SPEC §7.2 要求产出,记录 vue-page-scope 在 uni-app 小程序端的适配
+spike 全过程与最终结论。**未产出本文档之前,不允许在正式 `miniapp/` 工程
+引入 vue-page-scope**(SPEC §20-2 闸门)。
+
+## 环境信息
+
+| 项目 | 值 |
+|---|---|
+| Spike 起始日期 | 2026-05-26 |
+| Spike 工程位置 | `spike/uniapp-page-scope/` |
+| vue-page-scope 基线版本 | 0.1.1 |
+| vue-page-scope 工作分支 | `v0.2-alpha-uniapp-spike` |
+| uni-app 版本 | `@dcloudio/uni-app@3.0.0-4080420251103001` |
+| Vue 版本 | 3.5.34 |
+| 包管理器 | pnpm 9.15.2 / node 24.14.1 |
+| 微信开发者工具版本 | _待真机预览时填_ |
+| 微信基础库版本 | _待真机预览时填_ |
+
+## SPEC 偏差清单
+
+在 spike 工程搭建 + 库源码阅读阶段已识别的 SPEC 与库现实之间的偏差。每条偏差
+后续要决定:**修库** / **改 adapter** / **改 SPEC 措辞**。
+
+| 编号 | SPEC 引用 | 偏差描述 | 处置方向 |
+|---|---|---|---|
+| D-1 | §6.4 `scope.$initWithRoute(routeParams)` | 库 v0.1 API 不存在该方法,init() 是无参的,路由参数只能通过 `useXxxScope(injected)` 第二参数注入 | **修库**:v0.2 引入公共 `$init()` + adapter 通过 `setRoute` action / source 注入路由(Step 1 已落地公共 API,具体 setRoute 路径待 Step 后续) |
+| D-2 | §6.4 `onPageHide → leave()` 自动映射 | 库 v0.1 通过 Vue 的 `onDeactivated` 触发 leave,uni-app 的 `onPageHide` 不会触发 `onDeactivated`,因此该自动映射在小程序端不成立 | **修库 + 改 adapter**:v0.2 把 `$leave()` 公开为公共方法,adapter 在 `onPageHide` 显式调用(Step 1 已落地公共 API,adapter 接入待 Step 后续) |
+| D-3 | §6.4 `onUnload → destroy + scope.stop()` 自动映射 | 库 v0.1 通过 `onBeforeUnmount` 触发 destroy,uni-app 的 `onUnload` 是否触发 `onBeforeUnmount` 需 D 组实测 | **待 D 组实测确认**,可能需要 adapter 显式调用 `$destroy()` |
+| D-4 | §6.5 同 scopeId 不同 routeSignature 销毁重建 | 库内部 `scopeRegistry` 在 `useXxxScope()` 时一旦命中就直接复用,没有"主动销毁再创建"的钩子;要做销毁重建,adapter 必须在调用 `useXxxScope()` 之前主动 `$destroy()` | **改 adapter**:adapter 在 onLoad 拿到新 routeSignature 后,若 registry 已有同 id 的 scope,对比 signature → 不同则 `$destroy()` 旧的再重建 |
+| F-1 | §7.1 F 组 浏览器 API 守卫 | 库已对 `window` 做了 `typeof window !== 'undefined'` 守卫;`isDev` 走 `process.env.NODE_ENV`,Vite 编译时内联,小程序端不会真访问 `process` | **提前 ✅**,F 组实测时再二次确认 |
+
+## v0.2-alpha 演进日志
+
+记录 vue-page-scope `v0.2-alpha-uniapp-spike` 分支上每个 Step 完成的快照。每条
+内容三栏:**完成日期 / 库 commit / 对 spike 工程的影响**。
+
+### Step 1 — 抽出 lifecycle controller,公开 `$init / $enter / $leave`
+
+- 完成日期:2026-05-26
+- 库 commit:`abed349` (`v0.2-alpha-uniapp-spike` 分支)
+- 对 spike 工程的影响:**本次无**。spike 工程零代码改动,`pnpm build:mp-weixin`
+  仍然通过,证明库内部重构对外部用法透明。
+- 关联 SPEC 偏差:D-1 / D-2 / D-3 的 API 底座已就位,后续 Step 在此基础上做
+  adapter 接入与 SPEC 措辞同步。
+
+## A–I 九组验证清单
+
+按 SPEC §7.1 的九组检查项逐项记录 ✅ / ⚠️ / ❌ 结果。每个 ⚠️ / ❌ 项的具体
+表现与处理方式必须紧跟该项写明。
+
+### A. 编译与加载
+
+- [ ] miniapp 能 `import` vue-page-scope
+- [ ] TypeScript 类型定义在 uni-app 项目中正常解析
+- [ ] 包内 ESM/CJS exports 字段被正确选择
+- [ ] dev 调试代码不触发小程序端报错
+- [ ] 微信开发者工具预览 + 真机预览均不报编译错误
+
+### B. 响应式核心
+
+- [ ] `effectScope` / `reactive` / `computed` / `watch` 在小程序端正常运行
+- [ ] state 顶层代理读写正常
+- [ ] getter 通过 computed 实现,无需 `.value`
+- [ ] watch 声明的 handler 能触发
+
+### C. Owner 模型与依赖注入
+
+- [ ] setup 内 `useApplyScopeInMiniapp()` 能创建 scope 并 provide
+- [ ] 子组件 `injectPageScope()` 能拿到 scope
+- [ ] 同一 scope id 重复调用复用实例(不重复触发 init)
+
+### D. 生命周期映射(最关键)
+
+- [ ] **`onLoad` 与 setup 的执行时序确认**(spike 第一优先级)
+- [ ] `onLoad` 能拿到路由参数并喂给 scope
+- [ ] `onPageShow` 能触发 `scope.$enter`
+- [ ] **`onPageShow` 早于 `onLoad` 触发的情况下,enter 能正确排队等待 init 完成**
+- [ ] `onPageHide` 能触发 `scope.$leave`(暂停语义,不销毁)
+- [ ] `onUnload` 能触发 `scope.$destroy + effectScope.stop`
+- [ ] `onPageHide` 后 `$setInterval` 已清理或暂停
+- [ ] hide 后再 show 时 scope 状态保持,enter 重新执行
+
+### E. 异步与销毁
+
+- [ ] scope 销毁后异步回写不崩溃
+- [ ] `effectScope.stop()` 实际触发,响应式订阅被释放
+- [ ] 异步 action 返回的 `$loading` 自动归位
+
+### F. 浏览器 API 守卫
+
+- [ ] 库内任何 `window` / `document` / `localStorage` 访问都有 `typeof xxx !== 'undefined'` 守卫
+- [ ] devtools 挂载点在小程序端不触发
+
+### G. Scope ID 冲突
+
+- [ ] 同一页面被 push 两次的行为已知
+- [ ] 不同 routeSignature 触发销毁旧 scope 重建新 scope 的逻辑生效
+- [ ] dev 环境 error 文案正确打印
+
+### H. 页面跳转场景
+
+- [ ] `navigateTo` 进入 apply 页时生命周期顺序符合预期
+- [ ] `navigateBack` 离开 apply 页时触发 `onUnload`
+- [ ] `redirectTo` / `reLaunch` 场景下 `onHide` / `onUnload` 行为已知
+
+### I. 请求中断与重复提交
+
+- [ ] `onPageHide` 时正在进行的请求不会产生脏回写
+- [ ] `onUnload` 后异步请求返回不会修改已销毁 scope
+- [ ] submit 请求中重复点击不会产生重复报名(前端 disabled 验证)
+
+## 最终结论
+
+_待 A–I 九组全部跑完后填写。三选一_:
+
+- **Pass**:库可直接接入正式 `miniapp/` 工程
+- **Level 1 Fallback**:库可用但适配不充分,只覆盖跑通的能力子集
+- **Level 2 Fallback**:库在小程序端不可用,apply 页手写微缩 composable
+
+## 库可改进点
+
+汇总 spike 期间发现的 vue-page-scope 库自身可改进项。每条已落地的改进同步记录
+到 `D:\VSCode\vue-page-scope\CHANGELOG.md` 的 `[Unreleased] - v0.2-alpha-uniapp-spike`
+节。本节作为 spike 视角的索引,与 CHANGELOG 互为参照。
+
+- 公共生命周期 API(`$init / $enter / $leave`):**已落地** at `abed349`
+- 其余条目待后续 Step 补充
