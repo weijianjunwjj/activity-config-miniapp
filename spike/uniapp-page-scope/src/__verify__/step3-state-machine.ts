@@ -124,6 +124,24 @@ function main() {
   assert(s8.enterN === 0, 'destroyed 后 $enter 无效 (enterN=0)')
   assert(s8.$status.active === false, 'destroyed 后 $enter 不改变 active')
 
+  // --- 规则 1c: $init 在 destroyed 后无效(守卫 + warning) ---
+  // 覆盖 GPT 评审稿 §4:destroy 后所有 lifecycle API 都应被守卫,包括 $init.
+  const s9 = makeScope()
+  s9.$init() // 正常 init,initN=1
+  s9.$destroy()
+  const warnings2: string[] = []
+  const origWarn2 = console.warn
+  console.warn = (...args: any[]) => {
+    warnings2.push(args.map(String).join(' '))
+  }
+  s9.$init() // destroyed 后,应被守卫忽略且不重跑 init hook
+  console.warn = origWarn2
+  assert(s9.initN === 1, 'destroyed 后 $init 无效 (initN 不变,仍为 1)')
+  assert(
+    warnings2.some((w) => w.includes('$init')),
+    'destroyed 后 $init 触发 dev warning(含 "$init")',
+  )
+
   console.log('\nRESULT: ALL PASS (' + assertCount + ' assertions)')
 }
 
