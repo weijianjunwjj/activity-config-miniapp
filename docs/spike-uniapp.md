@@ -45,6 +45,24 @@ spike 全过程与最终结论。**未产出本文档之前,不允许在正式 `
 - 关联 SPEC 偏差:D-1 / D-2 / D-3 的 API 底座已就位,后续 Step 在此基础上做
   adapter 接入与 SPEC 措辞同步。
 
+### Step 2 — 新增 lifecycle mode (`auto` | `manual`)
+
+- 完成日期:2026-05-27
+- 库 commit:`4b11330` (`v0.2-alpha-uniapp-spike` 分支)
+- 库改动:新增 `ScopeLifecycleMode` 类型 + `options.lifecycle`(默认 `auto`)。
+  `manual` 模式下库不注册任何 Vue 生命周期 hook,也不自动 `$init`,全部由 adapter
+  显式调用。auto 模式与 v0.1 完全一致。一个 `if (lifecycle !== 'manual')` 开关
+  统管自动 `$init` + 四个 Vue hook;`provide` 留在开关外,两种模式都能 `injectPageScope`。
+- 对 spike 工程的影响:**新增验证脚本** `src/__verify__/step2-lifecycle-mode.ts`
+  + `setup-dom.ts` + `run.mjs`(esbuild bundle 强制单一 Vue 副本,规避 pnpm link
+  双实例),spike devDeps 新增 `esbuild` / `@happy-dom/global-registrator`。
+  `pnpm build:mp-weixin` 仍通过。
+- 验证结果:4 条全部 PASS —— ①auto 默认 onMounted 自动 enter ②显式 auto 同理
+  ③manual 下 onMounted 不 enter,显式 `$enter()` 才进入 ④manual 下 setup 不自动
+  `$init`,显式 `$init()` 后 init 副作用才出现。
+- 关联 SPEC 偏差:D-2(onPageHide → leave)、D-3(onUnload → destroy)的实现路径
+  确定为"adapter 用 `manual` 模式 + 显式 `$leave`/`$destroy`",底座就位。
+
 ## A–I 九组验证清单
 
 按 SPEC §7.1 的九组检查项逐项记录 ✅ / ⚠️ / ❌ 结果。每个 ⚠️ / ❌ 项的具体
@@ -126,4 +144,5 @@ _待 A–I 九组全部跑完后填写。三选一_:
 节。本节作为 spike 视角的索引,与 CHANGELOG 互为参照。
 
 - 公共生命周期 API(`$init / $enter / $leave`):**已落地** at `abed349`
+- lifecycle mode(`auto` | `manual`),让 adapter 完全接管生命周期:**已落地** at `4b11330`
 - 其余条目待后续 Step 补充
