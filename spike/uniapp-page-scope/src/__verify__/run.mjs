@@ -6,17 +6,22 @@
 //   getCurrentInstance() 失效.这里用 esbuild 的 alias 把所有 'vue' 强制指向 spike
 //   的单一副本,bundle 成单文件后再跑,从根本上消除双实例.
 //
-// 用法: node src/__verify__/run.mjs
+// 用法:
+//   node src/__verify__/run.mjs                                   # 默认跑 step2
+//   node src/__verify__/run.mjs src/__verify__/step3-state-machine.ts
 import { build } from 'esbuild'
 import { createRequire } from 'module'
 import path from 'path'
 
 const require = createRequire(import.meta.url)
 const vueDir = path.dirname(require.resolve('vue'))
-const outfile = path.resolve('dist/__verify__/step2.mjs')
+
+const entry = process.argv[2] || 'src/__verify__/step2-lifecycle-mode.ts'
+const outName = path.basename(entry).replace(/\.ts$/, '.mjs')
+const outfile = path.resolve('dist/__verify__/' + outName)
 
 await build({
-  entryPoints: [path.resolve('src/__verify__/step2-lifecycle-mode.ts')],
+  entryPoints: [path.resolve(entry)],
   bundle: true,
   platform: 'node',
   format: 'esm',
