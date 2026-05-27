@@ -146,3 +146,25 @@ _待 A–I 九组全部跑完后填写。三选一_:
 - 公共生命周期 API(`$init / $enter / $leave`):**已落地** at `abed349`
 - lifecycle mode(`auto` | `manual`),让 adapter 完全接管生命周期:**已落地** at `4b11330`
 - 其余条目待后续 Step 补充
+
+### 发现 1: pnpm link 场景下双 Vue 实例风险
+
+**触发条件**: 当 vue-page-scope 通过 pnpm link 链接到消费工程时,
+若消费工程的脚本/构建配置未做 vue 依赖去重(dedupe),库内部
+import 的 vue 与消费侧 import 的 vue 会成为两份独立副本,
+导致 `getCurrentInstance()` 等依赖 Vue 内部状态的 API 失效。
+
+**实测复现**: Step 2 验证脚本最初尝试直接 tsx/node 运行时复现
+此现象。最终通过 esbuild 将 vue alias 成 spike 工程的单一副本、
+bundle 成单文件运行解决。spike 工程的 vite.config.ts 已配置
+`resolve.dedupe: ['vue']` 作为运行时兜底。
+
+**对 vue-page-scope 的建议**:
+- 在 README 或 INTEGRATION.md 中显式提示: pnpm link / monorepo
+  /workspace 等场景必须在消费侧配置 vue 依赖去重
+- 考虑在 dev 环境检测双 Vue 实例并 warning
+- 文档中说明微信小程序 + uni-app 编译器的依赖去重行为(留待
+  A 组真机预览阶段验证)
+
+**与 spike 主线的关系**: 这条发现独立于 lifecycle 反哺主线,
+是 Spike 过程的副产品,但对库的生产部署文档有直接改进价值。
