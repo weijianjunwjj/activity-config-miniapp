@@ -63,6 +63,24 @@ spike 全过程与最终结论。**未产出本文档之前,不允许在正式 `
 - 关联 SPEC 偏差:D-2(onPageHide → leave)、D-3(onUnload → destroy)的实现路径
   确定为"adapter 用 `manual` 模式 + 显式 `$leave`/`$destroy`",底座就位。
 
+### Step 3 — 形式化状态机幂等
+
+- 完成日期:2026-05-27
+- 库 commit:`0c89924` (`v0.2-alpha-uniapp-spike` 分支)
+- 库改动:把生命周期形式化为状态机 `created → inited → entered ⇄ left → destroyed`,
+  落地四条幂等规则 —— `$init` 只执行一次(重复调用 dev warning);`$enter`
+  destroyed 后无效、已 entered 时忽略;`$leave` 仅 entered 状态触发;`$destroy`
+  只执行一次,且若当前 entered 自动先 `$leave` 再 stop effectScope。controller 新增
+  接收 `warn`/`id` 并导出 `isEntered()`。auto 路径行为不变(仍是 leave→destroy 各一次)。
+- 对 spike 工程的影响:新增单测脚本 `src/__verify__/step3-state-machine.ts`(15 条
+  断言,assert 失败抛错);`run.mjs` 泛化为接受 entry 参数(`node run.mjs <entry.ts>`)。
+  `pnpm build:mp-weixin` 仍通过。
+- 验证结果:**15/15 断言 PASS**,覆盖四条幂等规则 + entered⇄left 往返 + destroyed
+  后 enter 无效 + destroy 自动 leave + destroy 只执行一次。dev warning 实测触发。
+- 关联 SPEC 偏差:D-3(onUnload → destroy)进一步收敛 —— `$destroy` 现在保证
+  entered → destroyed 不跳过 leave 语义,adapter 在 `onUnload` 直接 `$destroy()`
+  即可,无需手动先 `$leave`。
+
 ## A–I 九组验证清单
 
 按 SPEC §7.1 的九组检查项逐项记录 ✅ / ⚠️ / ❌ 结果。每个 ⚠️ / ❌ 项的具体
@@ -145,6 +163,7 @@ _待 A–I 九组全部跑完后填写。三选一_:
 
 - 公共生命周期 API(`$init / $enter / $leave`):**已落地** at `abed349`
 - lifecycle mode(`auto` | `manual`),让 adapter 完全接管生命周期:**已落地** at `4b11330`
+- 状态机幂等(`$init` 一次 / `$enter`·`$leave` 守卫 / `$destroy` 一次且自动 leave):**已落地** at `0c89924`
 - 其余条目待后续 Step 补充
 
 ### 发现 1: pnpm link 场景下双 Vue 实例风险
