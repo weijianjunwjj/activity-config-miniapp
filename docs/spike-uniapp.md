@@ -82,7 +82,25 @@ spike 全过程与最终结论。**未产出本文档之前,不允许在正式 `
   entered → destroyed 不跳过 leave 语义,adapter 在 `onUnload` 直接 `$destroy()`
   即可,无需手动先 `$leave`。
 
-## A–I 九组验证清单
+### Step 4 — `options.context` + `$getContext()`
+
+- 完成日期:2026-05-28
+- 库 commit:`9544e31` (`v0.2-alpha-uniapp-spike` 分支)
+- 库改动:新增 context 通道。`options.context` 接受 `T | Ref<T> | (() => T)`,
+  `scope.$getContext()` 惰性解析(不缓存,Ref/getter 始终反映最新值)。未配置或
+  destroyed 后返回 `undefined`(后者打 dev warning)。getter 抛错**不吞**,正常上抛;
+  响应式上下文内调用**收集依赖**(用户合理预期,不主动 untrack)。新增
+  `ScopeContextSource<C>`/`ResolveContext<X>` 类型 + 尾置泛型 `C` 贯穿四处类型。
+- 对 spike 工程的影响:新增单测 `src/__verify__/step4-context.ts`(12 条断言)。
+  `pnpm build:mp-weixin` 仍通过。
+- 验证结果:**12/12 断言 PASS** —— 三形态(T/Ref/getter)解析 + 不传→undefined +
+  源变化惰性反映 + `$init()` 内拿到 init 触发那刻值 + destroyed→undefined+warning +
+  与 `useScope(injected)` 并存两访问面互不干扰。
+- 关联 SPEC 偏差:**D-1(`$initWithRoute`)正式收口** —— adapter 不再需要库提供
+  `$initWithRoute`,改用 `options.context: () => routeRef`(或 Ref)在 `manual` 模式下
+  把 onLoad 拿到的路由参数喂给 scope,`init/enter` 内用 `this.$getContext()` 读取。
+- v0.2-alpha 库改造到此完成,下一步(Step 5)回到 spike 工程改写 adapter 为
+  `manual` 模式 + context getter,进入 A–I 检查清单主线。
 
 按 SPEC §7.1 的九组检查项逐项记录 ✅ / ⚠️ / ❌ 结果。每个 ⚠️ / ❌ 项的具体
 表现与处理方式必须紧跟该项写明。
@@ -165,6 +183,7 @@ _待 A–I 九组全部跑完后填写。三选一_:
 - 公共生命周期 API(`$init / $enter / $leave`):**已落地** at `abed349`
 - lifecycle mode(`auto` | `manual`),让 adapter 完全接管生命周期:**已落地** at `4b11330`
 - 状态机幂等(`$init` 一次 / `$enter`·`$leave` 守卫 / `$destroy` 一次且自动 leave):**已落地** at `0c89924`
+- context 通道(`options.context` + `$getContext()`,惰性解析 T/Ref/getter),收口 D-1:**已落地** at `9544e31`
 - 其余条目待后续 Step 补充
 
 ### 发现 1: pnpm link 场景下双 Vue 实例风险
