@@ -102,6 +102,45 @@ spike 全过程与最终结论。**未产出本文档之前,不允许在正式 `
 - v0.2-alpha 库改造到此完成,下一步(Step 5)回到 spike 工程改写 adapter 为
   `manual` 模式 + context getter,进入 A–I 检查清单主线。
 
+### Step 5 — adapter 改写为 manual 模式 + context getter(回归 spike 主线)
+
+- 完成日期:2026-05-28
+- 库 commit:**无**(本 Step 不改库,代码全在 spike 工程)。库形态停在 `9544e31`。
+- spike 工程改动:
+  - `src/page-scope-uniapp/lifecycle.ts` 从草稿形态(adapter 自维护 initState
+    队列 + enqueueEnter 排队 + 手动 `page:leave-manual` 事件)**整体重写**为正式形态。
+    新形态用 `shallowRef` 持有 `pageQuery`(初值 `{}`),scope 以 `lifecycle: 'manual'`
+    + `context: () => pageQuery.value` 创建(不在 setup 阶段拿 query),adapter 内部
+    注册 4 个 uni 生命周期把它们翻译成 scope 方法:`onLoad(query)` 写 `pageQuery`
+    后 `$init()`、`onShow → $enter()`、`onHide → $leave()`、`onUnload → $destroy()`。
+    路由参数走 context 通道,`init()` 内用 `this.$getContext()` 读取喂给 `$source`。
+    adapter 不再自维护任何状态机 —— 幂等已下沉到库 controller(Step 1+3)。
+  - 草稿期的 `bridge.ts`(initState 守卫 + routeSignature 工具)在新 adapter 中
+    不再被引用;`scopes/apply.scope.ts`(auto 模式 v0.1 草稿)亦不再被 adapter 复用,
+    manual 形态的 scope 由 adapter 内联 `definePageScope` 定义。
+  - 新增验证脚本 `src/__verify__/step5-adapter.ts`(10 条断言)+ 可手动触发的
+    `src/__verify__/step5-uni-app-mock.ts`(把 `@dcloudio/uni-app` 的
+    onLoad/onShow/onHide/onUnload 替换为 `triggers.*` 手动触发实现)。`run.mjs`
+    新增:entry 含 `step5` 时把 `@dcloudio/uni-app` esbuild alias 到该 mock。
+  - `pnpm build:mp-weixin` 仍通过。
+- 验证结果:**10/10 断言 PASS**(任务要求 ≥6)。覆盖:①setup 后返回 scope 但 init
+  未跑(以 init 唯一写入的 `$source.routeSignature` 仍为初值 `''` 作 `_initialized=false`
+  的可观测代理)②onLoad(query) 后 `$getContext()` 读到 query ③onLoad 后 init 自动跑
+  (`$source` 被按 query 写入)④onShow 后 `$status.active===true` ⑤onHide 后
+  `$status.active===false` ⑥onUnload 后 `$disposed===true` ⑦仅靠 `triggers.*` 驱动
+  即走完 init→enter→leave→destroy 全程,测试从不引用 scope.$xxx(反证生命周期全由
+  adapter 托管)。
+- 实现笔记(一处灰色地带的处置,留痕):任务文案要求断言 `_initialized` 为
+  false/true,但库 controller 的 `_initialized` 是闭包私有标志,scope 上无公共
+  访问面。故沿用 Step 4 的做法,用 init hook 的唯一副作用(写 `$source`)作为可观测
+  代理,而非访问私有字段。
+- 关联 SPEC 偏差:D-1 / D-2 / D-3 的 adapter 接入端到端验证落地 —— `onLoad→$init`
+  (经 context 喂 query,D-1)、`onHide→$leave`(D-2)、`onUnload→$destroy`(D-3)
+  均在 mock 驱动下走通。D-4(同 id 不同 signature 销毁重建)在 adapter 中以 **TODO
+  注释**标记,按任务要求留到正式 `miniapp/` 工程实现,spike 阶段只测单页面单实例。
+- v0.2-alpha 库改造主线四步(Step 1~4)+ Step 5 adapter 接入全部完工。后续 A–I
+  检查清单需微信开发者工具 + 真机配合,节奏归用户控制,不由本工具自动推进。
+
 按 SPEC §7.1 的九组检查项逐项记录 ✅ / ⚠️ / ❌ 结果。每个 ⚠️ / ❌ 项的具体
 表现与处理方式必须紧跟该项写明。
 
