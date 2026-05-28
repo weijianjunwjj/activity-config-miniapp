@@ -10,3 +10,12 @@
 不允许"先实现，后补文档"。
 
 遇到 SPEC 中没有明确规定的灰色地带，停下来询问用户，不要自行决定。
+
+## 接力与边界(v0.2-alpha 封版后)
+
+- 角色:claude.ai 主导架构/决策,你(Claude Code)主线施工,Codex/GPT 二审+小补丁。
+- 架构性改动 = 决策点,停下问用户,不自己拍:动公共 API、状态机、registry 契约、新增抽象层、重命名核心概念。
+- 小修小补(测试、文档、局部 bug)放手做。
+- D-4 keyed instance / 并发多实例:继续 deferred,不偷偷做。
+- 不引入 initWithRoute,不重开 Step 1-5,不重设计 SPEC。
+- 新会话先读:SPEC.md、docs/handoff.md、docs/spike-uniapp.md、docs/decisions.md。
