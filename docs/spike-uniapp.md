@@ -130,6 +130,22 @@ spike 全过程与最终结论。**未产出本文档之前,不允许在正式 `
   `$status.active===false` ⑥onUnload 后 `$disposed===true` ⑦仅靠 `triggers.*` 驱动
   即走完 init→enter→leave→destroy 全程,测试从不引用 scope.$xxx(反证生命周期全由
   adapter 托管)。
+- 追加验证(2026-05-28,均在 mock 层、不进真机,断言数增至 **18/18 PASS**):
+  - **序列 A — entered⇄left 循环**:`onLoad → onShow → onHide → onShow → onHide`,
+    断言第二次 onShow 后 `active===true`(left→entered 回边可走多次)、第二次 onHide
+    后 `active===false`、全程 `$disposed` 保持 false。
+  - **序列 B — 裸 onUnload(跳过 onHide)**:`onLoad → onShow → onUnload`,断言
+    onUnload 后 `$disposed===true`。**库已支持裸销毁**:`$destroy` 内
+    `if (controller.isEntered()) runLeave()`,从 entered 直接销毁会自动先 leave
+    再 stop effectScope,不撞任何 guard——无需改库(这是一个落到"库本就支持"的决策点)。
+  - 测试隔离:adapter 硬编码 `definePageScope('apply')`,而库 `scopeRegistry` 按 id
+    缓存且 `$destroy` 不删条目,故每条序列 mount 前经 dev 全局
+    `window.__VUE_PAGE_SCOPE__.registry.delete('apply')` 强制重建,保证拿到独立 scope
+    实例(否则第二次 mount 复用旧 scope,测的不是目标场景)。
+  - #5 通过顺带验证了 Step 4 的 `MaybeRefOrGetter` 是**惰性求值**:`context` getter
+    按调用时机(`init()` 内 `$getContext()`)计算,而非 scope 创建时急切解析——
+    setup 阶段 `pageQuery` 仍为 `{}`,直到 onLoad 写入后 init 才读到 query。作为
+    Step 4 正确性的旁证。
 - 实现笔记(一处灰色地带的处置,留痕):任务文案要求断言 `_initialized` 为
   false/true,但库 controller 的 `_initialized` 是闭包私有标志,scope 上无公共
   访问面。故沿用 Step 4 的做法,用 init hook 的唯一副作用(写 `$source`)作为可观测
