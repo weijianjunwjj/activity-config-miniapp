@@ -20,6 +20,15 @@
 //      走完 init→enter→leave→destroy 全程",反证生命周期确由 adapter 托管而非外部调用。
 //      (无法用 spy 区分 adapter 内部调用与外部调用:二者经同一对象属性,故改为结构性复核。)
 //
+// 追加(经 mock 层验证两组生命周期序列,均不进真机):
+//   序列 A — entered⇄left 循环:onLoad → onShow → onHide → onShow → onHide,
+//     断言第二次 onShow 后 active 回 true(验证 left→entered 回边),第二次 onHide 后
+//     active 回 false,全程 $disposed 保持 false。
+//   序列 B — 裸 onUnload(跳过 onHide):onLoad → onShow → onUnload(不调 onHide),
+//     断言 onUnload 后 $disposed === true。这条复核库层 $destroy 是否允许从 entered
+//     直接进:库 index.js $destroy 内 `if (controller.isEntered()) runLeave()` 会自动
+//     先 leave 再销毁,故 entered→destroyed 不撞 guard —— 库已支持裸销毁(见 docs)。
+//
 // 真·断言(失败抛错)。运行见 run.mjs。
 import './setup-dom'
 import { createApp, h } from 'vue'
@@ -33,6 +42,37 @@ function assert(cond: boolean, msg: string) {
   }
   assertCount++
   console.log('  PASS #' + assertCount + ': ' + msg)
+}
+
+// 每条序列用独立的 mount + triggers.reset(),拿到全新 scope 实例
+// (序列 B 会销毁 scope,不能复用)。
+//
+// 关键:库的 scopeRegistry 按 id 缓存,且 $destroy 不删除 registry 条目。
+// adapter 硬编码 definePageScope('apply'),若不清 registry,第二次 mount 会复用
+// 上一条序列的旧 scope(并触发 "$init 只能调用一次" warning),序列 B 就不是从
+// 全新 entered 直达 destroyed,而是销毁一个已 left 的复用实例 —— 测的不是目标场景。
+// 故每次 mount 前删掉 registry 中的 'apply',强制重新创建。registry 经 dev 全局
+// window.__VUE_PAGE_SCOPE__.registry 暴露(bundle 默认 isDev=true、happy-dom 有 window)。
+function clearRegistry() {
+  const g = (globalThis as any).window?.__VUE_PAGE_SCOPE__
+  if (!g?.registry) {
+    throw new Error('无法访问 __VUE_PAGE_SCOPE__.registry —— 序列隔离失效,拒绝在污染状态下断言')
+  }
+  g.registry.delete('apply')
+}
+
+function mountAdapter(): any {
+  triggers.reset()
+  clearRegistry()
+  let scope: any
+  const app = createApp({
+    setup() {
+      scope = useApplyScopeInMiniapp()
+      return () => h('div')
+    },
+  })
+  app.mount(document.createElement('div'))
+  return scope
 }
 
 function main() {
@@ -99,6 +139,33 @@ function main() {
     JSON.stringify(trace) === JSON.stringify(expected),
     '仅靠 uni 生命周期 triggers 驱动即走完完整轨迹(外部零调用 scope.$xxx,生命周期全由 adapter 托管)',
   )
+
+  // ===== 序列 A — entered⇄left 循环 =====
+  // onLoad → onShow → onHide → onShow → onHide,验证 left→entered 回边可走多次。
+  console.log('\n[序列 A] entered⇄left 循环')
+  const a = mountAdapter()
+  triggers.load({ activityId: 'A999' })
+  triggers.show()
+  assert(a.$status.active === true, 'A: 第一次 onShow 后 active 为 true')
+  triggers.hide()
+  assert(a.$status.active === false, 'A: 第一次 onHide 后 active 为 false(进入 left)')
+  triggers.show()
+  assert(a.$status.active === true, 'A: 第二次 onShow 后 active 回 true(left→entered 回边可走)')
+  triggers.hide()
+  assert(a.$status.active === false, 'A: 第二次 onHide 后 active 回 false')
+  assert(a.$disposed === false, 'A: entered⇄left 全程 $disposed 保持 false')
+
+  // ===== 序列 B — 裸 onUnload(跳过 onHide)=====
+  // onLoad → onShow → onUnload(不调 onHide):从 entered 直接销毁。
+  // 库 $destroy 内 isEntered() 时自动先 runLeave,故不撞 guard —— 库已支持裸销毁。
+  console.log('\n[序列 B] 裸 onUnload(跳过 onHide,从 entered 直接销毁)')
+  const b = mountAdapter()
+  triggers.load({ activityId: 'B777' })
+  triggers.show()
+  assert(b.$status.active === true, 'B: onShow 后 active 为 true(处于 entered)')
+  triggers.unload()
+  assert(b.$disposed === true, 'B: 裸 onUnload(未调 onHide)后 $disposed 为 true(entered→destroyed 直达)')
+  assert(b.$status.active === false, 'B: 裸销毁后 active 落回 false($destroy 内自动 leave)')
 
   console.log('\nRESULT: ALL PASS (' + assertCount + ' assertions)')
 }
