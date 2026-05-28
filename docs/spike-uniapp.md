@@ -163,8 +163,8 @@ spike 全过程与最终结论。**未产出本文档之前,不允许在正式 `
     4. adapter(spike 工程)侧:拿掉 harness 里的 `registry.delete('apply')`;`onUnload`
        只调 `scope.$destroy()`,不碰 registry。序列 A/B 在不靠 harness 删除的前提下重跑
        仍 21/21 PASS —— 这次测的才是生产路径。
-  - 库 commit:见 `v0.2-alpha-uniapp-spike` 分支本次 `fix(...)` + CHANGELOG `[Unreleased]
-    → Fixed`。
+  - 库 commit:见 `v0.2-alpha-uniapp-spike` 分支 `fix(...)` `44c2bf2` + CHANGELOG
+    `[0.2.0-alpha.1] → Fixed`。
   - **D-4 仍 deferred**:本修复只解决"disposed scope 不被复用 + self-evict",不等于
     D-4(SPEC §6.5 同 id 不同 routeSignature 主动销毁重建)。D-4 仍按原决策在 adapter
     以 TODO 注释标记,留到正式 `miniapp/` 工程实现,spike 阶段只测单页面单实例。
@@ -178,6 +178,37 @@ spike 全过程与最终结论。**未产出本文档之前,不允许在正式 `
   注释**标记,按任务要求留到正式 `miniapp/` 工程实现,spike 阶段只测单页面单实例。
 - v0.2-alpha 库改造主线四步(Step 1~4)+ Step 5 adapter 接入全部完工。后续 A–I
   检查清单需微信开发者工具 + 真机配合,节奏归用户控制,不由本工具自动推进。
+
+### v0.2-alpha 封版收口(2026-05-28,三方复审通过)
+
+GPT validation report — **Registry disposed-reuse fix**:
+
+- **Finding**:库 `scopeRegistry` 按 id 缓存 scope。一旦同 id scope 已 `$destroy`,
+  `definePageScope(id)` 命中缓存会复用那个被冻结的死 scope;且旧的 `$destroy` 用
+  无守卫的 `registry.delete(id)`,可能误删已被新实例顶替的同 id 条目。上一轮 spike
+  靠 test harness 手动删 registry 才让序列隔离通过,恰好掩盖了这个库层 bug。
+- **Fix**:库侧双层防御(adapter 仅调 `$destroy`,不碰 registry)。
+  1. `definePageScope(id)` 命中缓存时,若 `cached.$disposed` 为真则 `delete(id)` 后
+     重建新 scope;active 则照常返回。
+  2. `$destroy` 在 `$disposed = true` 之后追加 self-evict,以 `cached === scope` 守卫
+     只删自己这个实例,防止删掉已被新实例顶替的同 id 条目。evict 置于销毁链尾部
+     (leave → stop → disposed → evict),不动已验证的
+     `if (controller.isEntered()) runLeave()` 分支。
+  - 两层的关系:层 2 self-evict 是正常路径的主修;层 1(命中 disposed 缓存即重建)
+    **覆盖 `$destroy` 未正常执行时的兜底**(例如 evict 因异常未跑完、registry 仍残留
+    disposed 条目),保证即便如此也不会把死 scope 交出去。
+- **Result**:adapter 拿掉 harness 的 `registry.delete('apply')` 后,序列按
+  「场景 → 序列 B → 序列 A」重跑,每段靠库 self-evict 自然隔离,新增对象 identity
+  断言复核 disposed scope 不被复用 —— **21/21 PASS,零 warning**,测的是生产路径。
+- **D-4 remains deferred**:本修复只解决"disposed scope 不被复用 + self-evict",不等于
+  D-4(SPEC §6.5 同 id 不同 routeSignature 主动销毁重建)。D-4 仍按原决策在 adapter
+  以 TODO 注释标记,留到正式 `miniapp/` 工程实现。
+- 封版:库仓库 `v0.2-alpha-uniapp-spike` 分支打 tag **`v0.2.0-alpha.1`**;CHANGELOG
+  `[Unreleased]` 合并为 `[0.2.0-alpha.1] - 2026-05-28`。
+
+---
+
+以下 A–I 检查清单需微信开发者工具 + 真机配合,**封版后不由本工具自动推进**,节奏归用户控制。
 
 按 SPEC §7.1 的九组检查项逐项记录 ✅ / ⚠️ / ❌ 结果。每个 ⚠️ / ❌ 项的具体
 表现与处理方式必须紧跟该项写明。
@@ -254,8 +285,8 @@ _待 A–I 九组全部跑完后填写。三选一_:
 ## 库可改进点
 
 汇总 spike 期间发现的 vue-page-scope 库自身可改进项。每条已落地的改进同步记录
-到 `D:\VSCode\vue-page-scope\CHANGELOG.md` 的 `[Unreleased] - v0.2-alpha-uniapp-spike`
-节。本节作为 spike 视角的索引,与 CHANGELOG 互为参照。
+到 `D:\VSCode\vue-page-scope\CHANGELOG.md` 的 `[0.2.0-alpha.1] - 2026-05-28`
+节(封版前为 `[Unreleased]`)。本节作为 spike 视角的索引,与 CHANGELOG 互为参照。
 
 - 公共生命周期 API(`$init / $enter / $leave`):**已落地** at `abed349`
 - lifecycle mode(`auto` | `manual`),让 adapter 完全接管生命周期:**已落地** at `4b11330`
