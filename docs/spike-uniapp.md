@@ -130,22 +130,44 @@ spike 全过程与最终结论。**未产出本文档之前,不允许在正式 `
   `$status.active===false` ⑥onUnload 后 `$disposed===true` ⑦仅靠 `triggers.*` 驱动
   即走完 init→enter→leave→destroy 全程,测试从不引用 scope.$xxx(反证生命周期全由
   adapter 托管)。
-- 追加验证(2026-05-28,均在 mock 层、不进真机,断言数增至 **18/18 PASS**):
-  - **序列 A — entered⇄left 循环**:`onLoad → onShow → onHide → onShow → onHide`,
-    断言第二次 onShow 后 `active===true`(left→entered 回边可走多次)、第二次 onHide
-    后 `active===false`、全程 `$disposed` 保持 false。
+- 追加验证(2026-05-28,均在 mock 层、不进真机,断言数增至 **21/21 PASS**):
   - **序列 B — 裸 onUnload(跳过 onHide)**:`onLoad → onShow → onUnload`,断言
     onUnload 后 `$disposed===true`。**库已支持裸销毁**:`$destroy` 内
     `if (controller.isEntered()) runLeave()`,从 entered 直接销毁会自动先 leave
     再 stop effectScope,不撞任何 guard——无需改库(这是一个落到"库本就支持"的决策点)。
-  - 测试隔离:adapter 硬编码 `definePageScope('apply')`,而库 `scopeRegistry` 按 id
-    缓存且 `$destroy` 不删条目,故每条序列 mount 前经 dev 全局
-    `window.__VUE_PAGE_SCOPE__.registry.delete('apply')` 强制重建,保证拿到独立 scope
-    实例(否则第二次 mount 复用旧 scope,测的不是目标场景)。
+  - **序列 A — entered⇄left 循环**:`onLoad → onShow → onHide → onShow → onHide`,
+    断言第二次 onShow 后 `active===true`(left→entered 回边可走多次)、第二次 onHide
+    后 `active===false`、全程 `$disposed` 保持 false。
+  - 序列顺序为「场景 1~7 → 序列 B → 序列 A」:每段 mount 之前,上一段都已 `$destroy`
+    了同 id 的 scope,库 self-evict 已把它摘出 registry,故下一段不靠任何 harness 手段
+    就能拿到全新 scope —— **测的就是生产路径**。两段 mount 各加一条对象 identity 断言
+    (`b !== disposedScope`、`a !== b`)直接复核"disposed scope 不被复用"。
   - #5 通过顺带验证了 Step 4 的 `MaybeRefOrGetter` 是**惰性求值**:`context` getter
     按调用时机(`init()` 内 `$getContext()`)计算,而非 scope 创建时急切解析——
     setup 阶段 `pageQuery` 仍为 `{}`,直到 onLoad 写入后 init 才读到 query。作为
     Step 4 正确性的旁证。
+- **GPT validation report finding — disposed scope reused by `scopeRegistry`(2026-05-28,已修)**:
+  - 表现:库 `scopeRegistry` 按 id 缓存 scope。上一轮 spike 在 test harness 里手动
+    `window.__VUE_PAGE_SCOPE__.registry.delete('apply')` 才让序列隔离通过,这掩盖了
+    一个库层 bug —— 若同 id scope 已 `$destroy`,`definePageScope(id)` 命中缓存会复用
+    那个被冻结的死 scope(且旧的 `$destroy` 用无守卫的 `registry.delete(id)`,可能误删
+    已被新实例顶替的同 id 条目)。
+  - 决策(三方已定,主修库侧双层防御,adapter 只调 `$destroy`):
+    1. `definePageScope(id)` 命中缓存时,若 `cached.$disposed` 为真则 `delete(id)` 后
+       重建新 scope;active 则照常返回。
+    2. `$destroy` 在标记 `$disposed = true` 之后追加 self-evict:`const cached =
+       registry.get(id); if (cached === scope) registry.delete(id)`。`cached === scope`
+       守卫不能省 —— 只删自己这个实例,防止删掉已被新实例顶替的同 id 条目。
+    3. 不动已验证的 `if (controller.isEntered()) runLeave()` 分支;evict 追加在销毁链
+       尾部(leave → stop → disposed → evict),不与 `isEntered` 逻辑搅在一起。
+    4. adapter(spike 工程)侧:拿掉 harness 里的 `registry.delete('apply')`;`onUnload`
+       只调 `scope.$destroy()`,不碰 registry。序列 A/B 在不靠 harness 删除的前提下重跑
+       仍 21/21 PASS —— 这次测的才是生产路径。
+  - 库 commit:见 `v0.2-alpha-uniapp-spike` 分支本次 `fix(...)` + CHANGELOG `[Unreleased]
+    → Fixed`。
+  - **D-4 仍 deferred**:本修复只解决"disposed scope 不被复用 + self-evict",不等于
+    D-4(SPEC §6.5 同 id 不同 routeSignature 主动销毁重建)。D-4 仍按原决策在 adapter
+    以 TODO 注释标记,留到正式 `miniapp/` 工程实现,spike 阶段只测单页面单实例。
 - 实现笔记(一处灰色地带的处置,留痕):任务文案要求断言 `_initialized` 为
   false/true,但库 controller 的 `_initialized` 是闭包私有标志,scope 上无公共
   访问面。故沿用 Step 4 的做法,用 init hook 的唯一副作用(写 `$source`)作为可观测

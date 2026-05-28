@@ -28,6 +28,8 @@
 //     断言 onUnload 后 $disposed === true。这条复核库层 $destroy 是否允许从 entered
 //     直接进:库 index.js $destroy 内 `if (controller.isEntered()) runLeave()` 会自动
 //     先 leave 再销毁,故 entered→destroyed 不撞 guard —— 库已支持裸销毁(见 docs)。
+//     序列 B 的 onUnload 只调 scope.$destroy(),不碰 registry;销毁后库 self-evict
+//     摘除该 id,下一序列 mount 自然拿到全新 scope —— 测的就是生产路径。
 //
 // 真·断言(失败抛错)。运行见 run.mjs。
 import './setup-dom'
@@ -47,23 +49,14 @@ function assert(cond: boolean, msg: string) {
 // 每条序列用独立的 mount + triggers.reset(),拿到全新 scope 实例
 // (序列 B 会销毁 scope,不能复用)。
 //
-// 关键:库的 scopeRegistry 按 id 缓存,且 $destroy 不删除 registry 条目。
-// adapter 硬编码 definePageScope('apply'),若不清 registry,第二次 mount 会复用
-// 上一条序列的旧 scope(并触发 "$init 只能调用一次" warning),序列 B 就不是从
-// 全新 entered 直达 destroyed,而是销毁一个已 left 的复用实例 —— 测的不是目标场景。
-// 故每次 mount 前删掉 registry 中的 'apply',强制重新创建。registry 经 dev 全局
-// window.__VUE_PAGE_SCOPE__.registry 暴露(bundle 默认 isDev=true、happy-dom 有 window)。
-function clearRegistry() {
-  const g = (globalThis as any).window?.__VUE_PAGE_SCOPE__
-  if (!g?.registry) {
-    throw new Error('无法访问 __VUE_PAGE_SCOPE__.registry —— 序列隔离失效,拒绝在污染状态下断言')
-  }
-  g.registry.delete('apply')
-}
-
+// 序列隔离不再靠 harness 手动删 registry —— 那是上一轮的临时手段,掩盖了库层
+// bug。库侧已做双层防御(v0.2-alpha-uniapp-spike):①definePageScope 命中缓存时
+// 若 cached.$disposed 为真则 delete 后重建;②$destroy 在 $disposed=true 后
+// self-evict(cached===scope 守卫)。故序列 B 的 onUnload 只调 scope.$destroy(),
+// 销毁后该 id 自动从 registry 摘除,下一序列 mount 自然拿到全新 scope —— 这正是
+// 生产路径(adapter 不碰 registry)。
 function mountAdapter(): any {
   triggers.reset()
-  clearRegistry()
   let scope: any
   const app = createApp({
     setup() {
@@ -140,10 +133,34 @@ function main() {
     '仅靠 uni 生命周期 triggers 驱动即走完完整轨迹(外部零调用 scope.$xxx,生命周期全由 adapter 托管)',
   )
 
+  // 上面场景 1~7 末尾 triggers.unload() 已 $destroy 了首个 'apply' scope:
+  // 库 self-evict 已把它摘出 registry。故下面序列 B 的 mountAdapter() 不靠 harness
+  // 删 registry 就能拿到全新 scope —— 这正是要验证的生产路径(adapter 不碰 registry)。
+  // 先存下被销毁的旧实例引用,序列 B 拿到新实例后断言二者不是同一对象。
+  const disposedScope = scope
+
+  // ===== 序列 B — 裸 onUnload(跳过 onHide),且验证 disposed scope 不被复用 =====
+  // onLoad → onShow → onUnload(不调 onHide):从 entered 直接销毁。
+  // 库 $destroy 内 isEntered() 时自动先 runLeave,故不撞 guard —— 库已支持裸销毁。
+  // 关键:上一个 'apply' scope 已 disposed+evict,本次 mount 必须拿到全新实例
+  //（库 definePageScope 命中 disposed 缓存时重建;此处实际是 evict 后已无缓存)。
+  console.log('\n[序列 B] 裸 onUnload(跳过 onHide,从 entered 直接销毁)')
+  const b = mountAdapter()
+  assert(b !== disposedScope, 'B: mount 拿到全新 scope,不复用上一个已 disposed 的实例')
+  assert(b.$disposed === false, 'B: 新 scope 初始 $disposed 为 false(非复用死 scope)')
+  triggers.load({ activityId: 'B777' })
+  triggers.show()
+  assert(b.$status.active === true, 'B: onShow 后 active 为 true(处于 entered)')
+  triggers.unload()
+  assert(b.$disposed === true, 'B: 裸 onUnload(未调 onHide)后 $disposed 为 true(entered→destroyed 直达)')
+  assert(b.$status.active === false, 'B: 裸销毁后 active 落回 false($destroy 内自动 leave)')
+
   // ===== 序列 A — entered⇄left 循环 =====
+  // 序列 B 已 $destroy+evict,本次 mount 同样靠库自身从 disposed/空 registry 拿全新 scope。
   // onLoad → onShow → onHide → onShow → onHide,验证 left→entered 回边可走多次。
   console.log('\n[序列 A] entered⇄left 循环')
   const a = mountAdapter()
+  assert(a !== b, 'A: mount 拿到全新 scope,不复用序列 B 已 disposed 的实例')
   triggers.load({ activityId: 'A999' })
   triggers.show()
   assert(a.$status.active === true, 'A: 第一次 onShow 后 active 为 true')
@@ -154,18 +171,6 @@ function main() {
   triggers.hide()
   assert(a.$status.active === false, 'A: 第二次 onHide 后 active 回 false')
   assert(a.$disposed === false, 'A: entered⇄left 全程 $disposed 保持 false')
-
-  // ===== 序列 B — 裸 onUnload(跳过 onHide)=====
-  // onLoad → onShow → onUnload(不调 onHide):从 entered 直接销毁。
-  // 库 $destroy 内 isEntered() 时自动先 runLeave,故不撞 guard —— 库已支持裸销毁。
-  console.log('\n[序列 B] 裸 onUnload(跳过 onHide,从 entered 直接销毁)')
-  const b = mountAdapter()
-  triggers.load({ activityId: 'B777' })
-  triggers.show()
-  assert(b.$status.active === true, 'B: onShow 后 active 为 true(处于 entered)')
-  triggers.unload()
-  assert(b.$disposed === true, 'B: 裸 onUnload(未调 onHide)后 $disposed 为 true(entered→destroyed 直达)')
-  assert(b.$status.active === false, 'B: 裸销毁后 active 落回 false($destroy 内自动 leave)')
 
   console.log('\nRESULT: ALL PASS (' + assertCount + ' assertions)')
 }
