@@ -1,68 +1,102 @@
-// adapter useApplyScopeInMiniapp —— spike 草稿
+// adapter useApplyScopeInMiniapp —— manual 模式 + context getter（v0.2-alpha Step 5）
 //
-// 关键设计:
-// - 不接收 query 参数 (SPEC §6.4 硬约束:adapter 内部托管 onLoad)
-// - 库内部已经把 enter/leave/destroy 绑到 Vue 生命周期上,
-//   adapter 这里仅做:
-//     a) onLoad 拿 query → scope.setRoute(query) + markDone
-//     b) 把 uni 生命周期 (onLoad/onShow/onHide/onUnload) 都 console.log,
-//        让 D 组实验时能直接观察实际触发顺序
-//     c) onPageShow 调用 enqueueEnter,看是否需要排队
-//     d) onPageHide 由于库没有外部 leave 接口,这里手动 emit 一个 page:leave-manual
-//        让 scope 自身的 leave hook 通过 $emit 走一条手动路径 —— 验证 SPEC §6.4
-//        想要的 onPageHide → leave 映射在库当前 API 下能否做到
+// adapter 的职责单纯到只剩"翻译 uni-app 生命周期 → scope 方法调用"：
+//   onLoad(query) → 记录 query 到 pageQuery，再 scope.$init()
+//   onShow()      → scope.$enter()
+//   onHide()      → scope.$leave()
+//   onUnload()    → scope.$destroy()
+//
+// 设计要点（对照 Step 1~4 库改造的收口）：
+//   - lifecycle: 'manual'：库不注册任何 Vue 生命周期 hook，也不自动 $init，
+//     生命周期时机完全由本 adapter 显式驱动（Step 2 落地）。
+//   - context: () => pageQuery.value：路由参数走 context 通道而非 init 入参，
+//     scope 内部用 this.$getContext() 惰性读取（Step 4 收口 D-1，替代已废弃的
+//     $initWithRoute 设想）。不在 setup 阶段拿 query —— onLoad 才有 query。
+//   - 状态机幂等下沉到库 controller（Step 1+3），adapter 不再自维护 initState
+//     队列与 enter 排队逻辑：$init/$enter/$leave/$destroy 的守卫由库保证。
+//
+// 外部用法：
+//   const scope = useApplyScopeInMiniapp()
+//   // 外部不调用 onLoad/onShow/onHide/onUnload，也不调用 scope.$init/$enter/$leave/$destroy
 
-import { onMounted, onBeforeUnmount } from 'vue'
+import { shallowRef } from 'vue'
 import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
-import { useApplyScope } from '../scopes/apply.scope'
-import { createAdapterInitGuard, makeRouteSignature } from './bridge'
+import { definePageScope } from 'vue-page-scope'
 
 export function useApplyScopeInMiniapp() {
   console.log('[adapter] useApplyScopeInMiniapp() called in setup')
 
-  // 库内部:scope 创建立刻触发 init() (无参),并在 onMounted 时 runEnter().
-  // adapter 创建一个 init guard,在 onLoad 拿到 query 后 markDone.
-  const guard = createAdapterInitGuard()
-  const scope = useApplyScope()
+  // shallowRef 持有 pageQuery，初值 {}。onLoad 触发前 context getter 读到的就是 {}。
+  // 定义在函数内部，使 context getter 闭包绑定到本次调用的 pageQuery
+  // （spike 单页面单实例，无需考虑多实例共享）。
+  const pageQuery = shallowRef<Record<string, string>>({})
+
+  const scope = definePageScope('apply', {
+    lifecycle: 'manual',
+    context: () => pageQuery.value,
+    source: () => ({ activityId: '', routeSignature: '' }),
+    state: () => ({ formData: {} as Record<string, any>, submitting: false, counter: 0, lastTickAt: 0 }),
+    getters: {
+      canSubmit(this: any): boolean {
+        return !this.submitting && !!this.$source.activityId
+      },
+    },
+    actions: {
+      tick(this: any) {
+        this.counter += 1
+        this.lastTickAt = Date.now()
+      },
+      // 异步动作:留作 A–I 检查清单 E 组(销毁后异步回写不崩溃)的观测点。
+      async simulateAsyncWrite(this: any, delayMs = 1500) {
+        console.log('[apply.scope] simulateAsyncWrite start', delayMs)
+        await new Promise((resolve) => setTimeout(resolve, delayMs))
+        this.counter += 100
+        console.log('[apply.scope] simulateAsyncWrite done, counter =', this.counter)
+      },
+    },
+    init(this: any) {
+      // 路由参数走 context 通道：init 触发那刻读 query 喂给 source。
+      const query = (this.$getContext() || {}) as Record<string, string>
+      this.$source.activityId = query.activityId || ''
+      this.$source.routeSignature = Object.keys(query)
+        .sort()
+        .map((k) => `${k}=${query[k]}`)
+        .join('&')
+      console.log('[apply.scope] init() via context', this.$source.activityId, this.$source.routeSignature)
+    },
+    enter(this: any) {
+      console.log('[apply.scope] enter() fired, starting setInterval(1s)')
+      this.$setInterval(() => this.tick(), 1000)
+    },
+    leave() {
+      console.log('[apply.scope] leave() fired')
+    },
+  })()
+
+  // TODO(miniapp 正式工程): scope id 复用检测 / routeSignature 守卫。
+  //   SPEC §6.5「同页面不同活动 push 时销毁旧 scope 重建新」—— adapter 在 onLoad
+  //   拿到新 routeSignature 后比对 registry 中同 id scope 的旧 signature，不同则
+  //   $destroy() 旧的再重建。spike 阶段只测单页面单实例，此守卫留到正式工程实现。
 
   onLoad((query) => {
-    const sig = makeRouteSignature(query || {})
-    console.log('[adapter] uni onLoad fired, query =', query, 'sig =', sig)
-    scope.setRoute((query || {}) as Record<string, string>)
-    guard.markDone()
+    console.log('[adapter] uni onLoad fired, query =', query)
+    pageQuery.value = (query || {}) as Record<string, string>
+    scope.$init()
   })
 
   onShow(() => {
-    console.log('[adapter] uni onShow fired (initState =', guard.state(), ')')
-    guard.enqueueEnter(() => {
-      console.log('[adapter] enter callback flushed (after init done)')
-      // 暂不做实际 enter 调用 —— 库的 onMounted 已经触发了一次 enter.
-      // 此处仅观察:onShow 二次进入页面时,Vue 不会重新 mount,库的 enter 不会再触发.
-      // 这正是 D 组想暴露的问题:hide → show 来回切,库的 enter 只会触发一次.
-    })
+    console.log('[adapter] uni onShow fired → scope.$enter()')
+    scope.$enter()
   })
 
   onHide(() => {
-    console.log('[adapter] uni onHide fired')
-    // 库没有 $leave() 接口,这里通过事件总线发一个手动信号,
-    // 让 scope 内部听到这个事件做暂停语义的清理(如有).
-    scope.$emit('page:leave-manual')
+    console.log('[adapter] uni onHide fired → scope.$leave()')
+    scope.$leave()
   })
 
   onUnload(() => {
-    console.log('[adapter] uni onUnload fired')
-    // 库会在 onBeforeUnmount 自动触发 leave + destroy,
-    // 但 onUnload 不等价于 onBeforeUnmount,需要 D 组验证小程序端 Vue 是否会同步触发.
-    // 如果不触发,adapter 这里需要主动调 scope.$destroy().
-    // spike 期间先观察,不主动销毁,看真相.
-  })
-
-  onMounted(() => {
-    console.log('[adapter] Vue onMounted fired')
-  })
-
-  onBeforeUnmount(() => {
-    console.log('[adapter] Vue onBeforeUnmount fired')
+    console.log('[adapter] uni onUnload fired → scope.$destroy()')
+    scope.$destroy()
   })
 
   return scope

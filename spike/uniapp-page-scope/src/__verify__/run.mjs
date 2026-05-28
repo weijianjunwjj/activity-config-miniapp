@@ -20,13 +20,20 @@ const entry = process.argv[2] || 'src/__verify__/step2-lifecycle-mode.ts'
 const outName = path.basename(entry).replace(/\.ts$/, '.mjs')
 const outfile = path.resolve('dist/__verify__/' + outName)
 
+// step5 验证 adapter,需要把 @dcloudio/uni-app 的生命周期 hook 替换为可手动触发的
+// mock —— 真实 hook 依赖运行中的小程序页面栈,在 node/happy-dom 下无法触发。
+const alias = { vue: vueDir }
+if (entry.includes('step5')) {
+  alias['@dcloudio/uni-app'] = path.resolve('src/__verify__/step5-uni-app-mock.ts')
+}
+
 await build({
   entryPoints: [path.resolve(entry)],
   bundle: true,
   platform: 'node',
   format: 'esm',
   outfile,
-  alias: { vue: vueDir },
+  alias,
   external: ['@happy-dom/global-registrator', 'happy-dom'],
   logLevel: 'warning',
 })
