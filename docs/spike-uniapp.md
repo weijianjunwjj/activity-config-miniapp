@@ -383,25 +383,32 @@ onLoad(逆序,真机做不到)③onHide→leave 暂停 ④onUnload→destroy ⑤
 组 3/4 的 interval 验证用**测试侧 fake timer**(覆盖 `globalThis.setInterval/clearInterval`
 拨钟,未改 adapter/库的 interval 实现)。
 
-**阶段二(真机层):零新增工装(沿用 apply 页现有 `counter` 探针 + `navigateBack` 按钮 +
-adapter `[A]/[adapter]/[apply.scope]` 日志),真机结论待用户跑后填写。**
+**阶段二(真机层,已完成 2026-05-29):Pass。** 零新增工装(沿用 apply 页现有 `counter`
+探针 + `navigateBack` 按钮 + adapter `[A]/[adapter]/[apply.scope]` 日志)。
 `pnpm build:mp-weixin` 通过。环境前提与 A/B/C 一致:`LazyCodeLoading: false`、基础库
 3.16.1、iOS 17.2.1、微信 8.0.73。
 
 **真机三场景日志摘要**(微信开发者工具导入 `dist/dev/mp-weixin`,Console 全量,关注
-`[A]` / `[adapter]` / `[apply.scope]` 前缀,_待填_):
+`[A]` / `[adapter]` / `[apply.scope]` 前缀):
 
-- **D1 进入时序(组 1)**:_待填_ —— 进 apply 页(带 `?activityId=abc`),确认日志顺序
-  `[B] setup fired` → `[adapter] uni onLoad fired` → `[apply.scope] init() via context`,
-  坐实 setup 先于 onLoad、init 由 onLoad 触发。
-- **D2 onHide 暂停 → interval 停 → onShow 重建(组 3,counter 探针)**:_待填_ —— 进页观察
-  `counter` 自增 → 切微信后台(page `onHide`)→ 停留几秒 → 切回(page `onShow`)。关键:
-  onHide 后 `counter` 停住不涨(`runLeave` 主动 clearInterval),切回后 `counter` 重新计
-  (enter 重建新 interval)。截图需见 onHide 前值 / 停留期间不变 / 切回后重新计。
-- **D3 onUnload 销毁 → interval 停(组 4,navigateBack 探针)**:_待填_ —— 进页 → `counter`
-  自增 → `navigateBack`(entered 态裸销毁,触发 onUnload)。关键:日志出现 `$destroy` 链 +
-  库自动补 leave(`[apply.scope] leave() fired` 在 destroy 之后,A3 已验,本次 D 组名下复核)
-  + `$disposed=true`;counter interval 随销毁停止。
+- **D1 进入时序(组 1)**:进 apply 页(带 `?activityId=abc`),日志顺序
+  `[B] setup fired` → `[adapter] uni onLoad fired (query={activityId:"abc"})` →
+  `[apply.scope] init() via context activityId=abc` → `[adapter] onShow → $enter` →
+  `[apply.scope] enter() fired, starting setInterval(1s)` → `[A] onShow $status.active=true`。
+  坐实 setup 先于 onLoad、init 由 onLoad 触发、enter 由 onShow 触发。
+- **D2 onHide 暂停 → interval 停 → onShow 重建(组 3,counter 探针)**:`onHide → $leave →`
+  `[apply.scope] leave() fired → $status.active=false`,切回 `onShow → $enter →`
+  `starting setInterval(1s)`(**第二次**)`→ active=true`。**counter 实测**:后台前
+  `counter=5`,切后台停留 12 秒,切回后 `counter` 从 5 **平滑续增**(5→6→7,无跳变)。
+  判定:`runLeave` 内 `clearAllIntervals()` 已 clear 旧 interval(12s 冻结后**无补偿跳变**
+  可证),`$enter` 重建新 interval(日志**双次** `starting setInterval` 可证);`counter`
+  是 scope state、不随 leave/enter 归零,故续增而非归零 —— **预期行为,interval 计时器与
+  counter 状态变量是两个独立概念**。坐实核实点 2「leave 主动 clear、enter 重建」+ 暂停语义成立。
+- **D3 onUnload 销毁 → interval 停(组 4,navigateBack 探针)**:进页 → `counter` 自增 →
+  `navigateBack`(entered 态裸销毁)→ `[adapter] uni onUnload fired → scope.$destroy()` →
+  `[apply.scope] leave() fired`(**库自动补 leave,排在 destroy 之后**)→
+  `[A] onUnload $status.active=false $disposed=true`。坐实裸销毁补 leave + interval 随销毁停
+  (`clearAllIntervals` 兜底);与 A3 一致,本次 D 组名下复核。
 
 **Limitation(D 组重点产出):`onShow` 早于 `onLoad` 时库不排队,created 态 `$enter` 静默放行。**
 
