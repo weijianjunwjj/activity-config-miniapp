@@ -298,6 +298,56 @@ composition 钩子绑定时序、setup 闭包变量隔离、scope 实例 identit
 - [ ] 子组件 `injectPageScope()` 能拿到 scope
 - [ ] 同一 scope id 重复调用复用实例(不重复触发 init)
 
+**阶段一(mock 层,已完成 2026-05-29):13/13 断言 PASS,零非预期 warning。**
+零库改动(库停 `v0.2.0-alpha.1`)。验证脚本
+`src/__verify__/groupC-owner-di.ts`(命名 `groupC-`,与已封版 Step 划开);`run.mjs`
+把 uni-app mock 的 alias 条件从 `step5` 扩到 `groupC`(复用同一份 `step5-uni-app-mock`)。
+mock 用真实 `@vue/runtime-core` 的 provide/inject,在父 setup → 子 setup 嵌套里跑
+(两个组件实例上下文,而非单 setup)。
+
+断言覆盖:①父 setup `useApplyScopeInMiniapp()` 创建 scope A 并 provide ②子 setup
+`injectPageScope()` 拿到 `=== A`(对象 identity)③页面内第二次
+`useApplyScopeInMiniapp()` `=== A`(registry-active 命中复用,**清单第 3 项字面验证**)
+④第二次调用不触发 init(沿用 Step 4/5 的 init 副作用代理:`$source.routeSignature`
+只被写一次,未二次覆盖;不访问私有 `_initialized`)⑤–⑪附加验证(见附带发现)。
+
+**阶段二(真机层):工装已就位,真机结论待用户跑后填写。**
+工装:`SpikeCChildProbe.vue`(C 组专用 probe 子组件,带 Spike/Probe 标记,不进正式
+`miniapp/`;setup 内 `injectPageScope()` + 打 `[C]` identity 日志)+ `spike-c-scope-tag.ts`
+(给 scope 对象分配可读 tag 供真机比对 identity)。apply 页在 owner 拿到 scope 那刻
+打 `[C]` provide 日志,并挂两个 `SpikeCChildProbe` 实例(C3 多子组件)。
+`pnpm build:mp-weixin` 通过。环境前提与 A/B 一致:`LazyCodeLoading: false`、基础库
+3.16.1、iOS 17.2.1、微信 8.0.73。
+
+**结论:_待真机三场景跑完后填写(Pass / Level 1 / Level 2)_。**
+
+**三场景日志摘要**(真机 Console 过滤前缀 `[C]`,_待填_):
+
+- **C1 进入 apply 页**:_待填_ —— 页面 `[C] page owner scope (provided) <tag>` →
+  子组件 `[C] inject got scope <tag>` → 比对页面 provide 与子组件 inject 的 tag 是否一致。
+- **C2 子组件 inject 命中同一 scope + init 单次(主验,贴业务真实路径)**:_待填_ ——
+  两个 probe inject 到的 tag 一致且与页面 provide 同一;`$source.routeSignature` 全程只被
+  写一次(init 单跑)。**不靠第二次 `useApplyScopeInMiniapp()`。**
+- **C3 多子组件**:_待填_ —— 两个 `SpikeCChildProbe` 各 `injectPageScope()`,确认都拿到同一 scope。
+
+**附带发现**(真机跑完后填,记录备查):
+
+1. **C3 多子组件场景为「附加验证,扩展自清单第 3 项」** —— SPEC §7.1 C 组清单原文只列
+   「同一 scope id 重复调用复用实例」,C3「多个子组件 inject 同一 scope」是对该项的扩展
+   验证,非清单原文。子组件只验 DI 通路本身(identity 相同即够)。
+2. **库对误用 `useXxxScope` 当 inject 有 dev 提示(warning #1)** —— 单 owner 模型下,
+   第二次调用 `useApplyScopeInMiniapp()`(即第二次 `useXxxScope()`)命中 registry-active
+   分支会打 dev warning「scope "apply" 已存在…子组件请使用 `injectPageScope()`」。这是库
+   设计的反模式提示(劝开发者子组件走 inject 而非重复 use),非 bug。阶段一 mock 已观测到。
+3. **warning #2(adapter 重复注册 uni `onLoad` 导致两次 `$init`)真机是否复现:_待填_** ——
+   mock 层下,第二次 `useApplyScopeInMiniapp()` 让 adapter 二次注册了 uni `onLoad` 钩子,
+   单次 `triggers.load()` 触发两个回调都 `$init()`,第二次命中 Step 3「`$init` 只能调用
+   一次」幂等守卫再打一条 warning。真机 `onLoad` 由运行时单次触发,取决于 uni `onLoad`
+   是**单回调覆盖**还是**多回调广播**,可能与 mock 不一致。**此条仅作附带发现,不进 C 组
+   Pass/Fail 判定。**(可选:真机另测一次第二次 `useApplyScopeInMiniapp()` 观测。)
+4. **响应式跨组件读 state(如顺带验):_待填_** —— probe 子组件经 inject 拿到的 scope 读
+   `$source` 等 state,作附带记录,不撑大 C 组范围。
+
 ### D. 生命周期映射(最关键)
 
 - [ ] **`onLoad` 与 setup 的执行时序确认**(spike 第一优先级)
@@ -357,6 +407,27 @@ _待 A–I 九组全部跑完后填写。三选一_:
 - 状态机幂等(`$init` 一次 / `$enter`·`$leave` 守卫 / `$destroy` 一次且自动 leave):**已落地** at `0c89924`
 - context 通道(`options.context` + `$getContext()`,惰性解析 T/Ref/getter),收口 D-1:**已落地** at `9544e31`
 - 其余条目待后续 Step 补充
+
+### 发现 2: adapter 重复调用会重复注册 uni 生命周期钩子(C 组 mock 层观测,2026-05-29)
+
+**触发条件**:在同一页面 setup 内重复调用 adapter `useApplyScopeInMiniapp()`(单 owner
+模型下的反模式——子组件本应走 `injectPageScope()`)。adapter 内部无条件 `onLoad/onShow/
+onHide/onUnload(...)` 注册钩子,故第二次调用会让同一份 uni 生命周期回调被注册两次。后续
+一次 `onLoad` 触发会让两个回调都 `scope.$init()`,第二次命中库 Step 3「`$init` 只能调用
+一次」幂等守卫并打 dev warning(C 组 mock 层 warning #2 的根因)。
+
+**为何 v0.1 无害**:① 库的单 owner 模型在第二次 `useXxxScope()` 时已打反模式 warning
+(warning #1)劝退此用法;② 即便误用,库状态机幂等守卫(`$init` 一次、`$enter/$leave`
+守卫)兜住重复驱动,scope 状态不会被二次 init 污染。两道防线下重复注册不会造成功能错误,
+只是多一条无害 warning。
+
+**处置**:**现阶段不改**。adapter 的生命周期注册逻辑在 Step 5 已封版,给它加「重复调用
+去重」属架构性改动(动 adapter 注册逻辑),按封版边界停手不自行做。仅记录,留正式
+`miniapp/` 工程或 D-4(keyed instance / 并发多实例)实现时回看——届时若 adapter 需支持
+keyed 多实例,注册逻辑本就要重做,可一并处理重复注册。
+
+**真机待验**:真机 `onLoad` 由运行时单次触发,uni `onLoad` 是单回调覆盖还是多回调广播
+未知,warning #2 是否复现待 C 组真机阶段实测(见 C 节附带发现 #3)。
 
 ### 发现 1: pnpm link 场景下双 Vue 实例风险
 
