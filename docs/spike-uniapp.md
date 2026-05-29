@@ -256,10 +256,41 @@ GPT validation report — **Registry disposed-reuse fix**:
 
 ### B. 响应式核心
 
-- [ ] `effectScope` / `reactive` / `computed` / `watch` 在小程序端正常运行
-- [ ] state 顶层代理读写正常
-- [ ] getter 通过 computed 实现,无需 `.value`
-- [ ] watch 声明的 handler 能触发
+- [x] `effectScope` / `reactive` / `computed` / `watch` 在小程序端正常运行
+- [x] state 顶层代理读写正常
+- [x] getter 通过 computed 实现,无需 `.value`
+- [x] watch 声明的 handler 能触发
+
+**结论:Pass(无 Level 1 / Level 2 fallback)。** 生产构建(`build:mp-weixin`)下,
+composition 钩子绑定时序、setup 闭包变量隔离、scope 实例 identity 全部符合 mock 假设。
+
+**三场景日志摘要**(真机 Console,每场景列出 `setupId` 序列与 `scopeRef` 标记):
+
+- **B1 进入 → 返回 → 再进入**:`setupId` `yx6f4z → vrirw4`,两次进入均 `scopeRef = NEW`。
+- **B2 同会话内反复切后台数次后销毁**:同一 `setupId` `nsy2em` 贯穿多次 `onHide`/`onShow`
+  翻转,最终 `onUnload` 销毁。`setupId` 在切后台/切回时不变化 —— 验证切后台不触发 setup 重跑。
+- **B3 销毁后立刻再进入(连续两轮)**:`51hxcj → qs7sdt → l5y2ah`,每次 re-entry 均
+  `scopeRef = NEW`,零 SAME。
+
+**四个观测点全部正向:**
+
+1. 每次页面 mount 触发新 setup(`setupId` 全不同)。
+2. `pageQuery` ref 跟随每个 `setupId` 独立新建(无跨 setup 共享)。
+3. 所有 re-entry 的 scope identity 均为 `NEW`(disposed-reuse 双层防御在真机生产构建下
+   闭环 —— mock 21/21 + 真机端到端)。
+4. 切后台反复时 `setupId` 不漂移(运行时不在 active 翻转时悄悄重建页面实例)。
+
+**附带发现**(记录备查):
+
+1. **真机时序观察**:`[A] onUnload disposed=true` 与下一次 `useApplyScopeInMiniapp()
+   called in setup` 之间无运行时缓冲 —— 即 destroy 与下次 setup 之间没有 GC 暂停、没有
+   框架清理回调。这意味着 `$destroy` 链路必须保持完全同步;若未来给 `$destroy` 加入异步
+   清理(例如 watcher 解绑、定时器清理),需确保其在 evict registry 之前同步跑完,否则
+   会出现"前一个 scope 异步 leave 未完、后一个 scope 已开始 init"的并发窗口。当前实现
+   完全同步,满足该约束。
+2. 生产构建(esbuild + 微信小程序运行时)未对 setup 闭包做共享 inline,每次 mount 独立
+   持有 `pageQuery` ref —— 这是 B 组判定的底层前提,与 `LazyCodeLoading: false` 共同支撑
+   当前结论。
 
 ### C. Owner 模型与依赖注入
 
