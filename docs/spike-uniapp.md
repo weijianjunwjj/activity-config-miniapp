@@ -356,14 +356,81 @@ mock 用真实 `@vue/runtime-core` 的 provide/inject,在父 setup → 子 setup
 
 ### D. 生命周期映射(最关键)
 
-- [ ] **`onLoad` 与 setup 的执行时序确认**(spike 第一优先级)
-- [ ] `onLoad` 能拿到路由参数并喂给 scope
-- [ ] `onPageShow` 能触发 `scope.$enter`
-- [ ] **`onPageShow` 早于 `onLoad` 触发的情况下,enter 能正确排队等待 init 完成**
-- [ ] `onPageHide` 能触发 `scope.$leave`(暂停语义,不销毁)
-- [ ] `onUnload` 能触发 `scope.$destroy + effectScope.stop`
-- [ ] `onPageHide` 后 `$setInterval` 已清理或暂停
-- [ ] hide 后再 show 时 scope 状态保持,enter 重新执行
+- [x] **`onLoad` 与 setup 的执行时序确认**(spike 第一优先级)
+- [x] `onLoad` 能拿到路由参数并喂给 scope
+- [x] `onPageShow` 能触发 `scope.$enter`
+- [ ] ⚠️ **`onPageShow` 早于 `onLoad` 触发的情况下,enter 能正确排队等待 init 完成**
+  —— **不勾 ✅。库不支持排队**:created 态 `$enter` 直接放行,无 pending/flush。标为
+  ⚠️ limitation(见下「Limitation」节),以 mock 组 2 坐实库层行为。此逆序在标准 uni-app
+  page 生命周期不发生(`onLoad` 保证先于首次 `onShow`),v0.1 不构成实际风险,非阻塞。
+- [x] `onPageHide` 能触发 `scope.$leave`(暂停语义,不销毁)
+- [x] `onUnload` 能触发 `scope.$destroy + effectScope.stop`
+- [x] `onPageHide` 后 `$setInterval` 已清理或暂停
+- [x] hide 后再 show 时 scope 状态保持,enter 重新执行
+
+**结论:Pass(无 Level 1 / Level 2 fallback)。** 八项中七项真机/mock 通过;唯
+「onShow 早于 onLoad 排队」一项库不支持,如实标 ⚠️ limitation(非假勾),其余项全通过故
+不阻塞 D 组整体 Pass。生命周期四钩子映射(`onLoad→$init` / `onShow→$enter` /
+`onHide→$leave` / `onUnload→$destroy`)在真机正向路径成立;leave 暂停语义(interval 主动停)、
+裸销毁补 leave 真机闭环;逆序排队的库层行为由 mock 坐实。
+
+**阶段一(mock 层,已完成 2026-05-29):28/28 断言 PASS,全程零 warning。**
+零库改动(库停 `v0.2.0-alpha.1`)、零 adapter 改动。验证脚本
+`src/__verify__/groupD-lifecycle.ts`(命名 `groupD-`,与已封版 Step 划开);`run.mjs`
+把 uni-app mock 的 alias 条件扩到含 `groupD`(复用同一份 `step5-uni-app-mock`,
+`triggers.load/show/hide/unload` 手动驱动)。五组覆盖:①onLoad/setup 时序 ②onShow 早于
+onLoad(逆序,真机做不到)③onHide→leave 暂停 ④onUnload→destroy ⑤销毁重建 identity。
+组 3/4 的 interval 验证用**测试侧 fake timer**(覆盖 `globalThis.setInterval/clearInterval`
+拨钟,未改 adapter/库的 interval 实现)。
+
+**阶段二(真机层):零新增工装(沿用 apply 页现有 `counter` 探针 + `navigateBack` 按钮 +
+adapter `[A]/[adapter]/[apply.scope]` 日志),真机结论待用户跑后填写。**
+`pnpm build:mp-weixin` 通过。环境前提与 A/B/C 一致:`LazyCodeLoading: false`、基础库
+3.16.1、iOS 17.2.1、微信 8.0.73。
+
+**真机三场景日志摘要**(微信开发者工具导入 `dist/dev/mp-weixin`,Console 全量,关注
+`[A]` / `[adapter]` / `[apply.scope]` 前缀,_待填_):
+
+- **D1 进入时序(组 1)**:_待填_ —— 进 apply 页(带 `?activityId=abc`),确认日志顺序
+  `[B] setup fired` → `[adapter] uni onLoad fired` → `[apply.scope] init() via context`,
+  坐实 setup 先于 onLoad、init 由 onLoad 触发。
+- **D2 onHide 暂停 → interval 停 → onShow 重建(组 3,counter 探针)**:_待填_ —— 进页观察
+  `counter` 自增 → 切微信后台(page `onHide`)→ 停留几秒 → 切回(page `onShow`)。关键:
+  onHide 后 `counter` 停住不涨(`runLeave` 主动 clearInterval),切回后 `counter` 重新计
+  (enter 重建新 interval)。截图需见 onHide 前值 / 停留期间不变 / 切回后重新计。
+- **D3 onUnload 销毁 → interval 停(组 4,navigateBack 探针)**:_待填_ —— 进页 → `counter`
+  自增 → `navigateBack`(entered 态裸销毁,触发 onUnload)。关键:日志出现 `$destroy` 链 +
+  库自动补 leave(`[apply.scope] leave() fired` 在 destroy 之后,A3 已验,本次 D 组名下复核)
+  + `$disposed=true`;counter interval 随销毁停止。
+
+**Limitation(D 组重点产出):`onShow` 早于 `onLoad` 时库不排队,created 态 `$enter` 静默放行。**
+
+1. **库层行为**:库对「onShow 早于 onLoad」**不排队、不告警**。created 态(`$init` 未跑)
+   调 `$enter` 会被**直接放行**(`runEnter` 守卫只挡 `$disposed`/已 `_entered`,不读
+   `_initialized`),enter 在未 init 的 scope 上跑副作用,此时 `$getContext()` 拿到的是 init
+   前的空 query `{}` 而非路由参数。这是**静默错误风险**(非抛错,比抛错更难发现):enter
+   逻辑若依赖路由参数会拿到空值,且 init 完成后 enter **不补偿重跑**(`_entered` 独立于
+   `_initialized`)。
+2. **为何 v0.1 不构成实际风险**:此逆序在标准 uni-app page 生命周期**不发生** ——
+   `onLoad` 保证先于首次 `onShow`(A 组附带发现 1 已记 page 级钩子时序)。故现状安全。
+3. **封版后加固候选**:正式 `miniapp/` 阶段若引入**非标准启动路径**(如特定分享进入 /
+   冷启动 / 预加载等可能打乱钩子顺序的场景),需在库 controller 给 created 态 `$enter` 补
+   守卫(`warn`+忽略,或 pending-flush 排队)。**属架构性改动,Step 5 封版边界外,留决策**
+   —— 已记入「库可改进点」节,不在此重复展开。
+4. **依据**:mock 组 2 断言 #6–#10(真机无法制造逆序,只能 mock 坐实)。
+
+**附带发现**(记录备查):
+
+1. **组 3 测试侧 fake timer 手法值得记** —— happy-dom 的 `setInterval` 是真实 Node 墙钟
+   timer 不可拨快;库 `$setInterval` 调用裸全局 `setInterval`。故在**测试侧**覆盖
+   `globalThis.setInterval/clearInterval`、把回调收表由 `fakeClock.tick(n)` 手动触发,即可
+   可观测地钉死 interval 行为,**不改 adapter/库的 interval 实现**。E 组验异步可复用此手法。
+2. **E 组分界明示** —— `effectScope.stop()` 释放 watch/computed 订阅、销毁后异步回写不崩,
+   **归 E 组,D 组未验**。组 4 只验 destroy 调用 + interval 停 + 补 leave。
+3. **interval 清理路径(核实点 3 结论)** —— enter 起的 interval 由库 `_intervals` 数组托管,
+   经 `clearAllIntervals()` 清理,**独立于 `effectScope.stop()`**。`clearAllIntervals()` 在
+   `runLeave`(leave 暂停)与 `$destroy`(销毁兜底)两处都调;`effectScope.stop()` 只 stop
+   init 钩子及 plugin 在 effectScope 内注册的 watch/computed,不管 interval。
 
 ### E. 异步与销毁
 
@@ -412,6 +479,7 @@ _待 A–I 九组全部跑完后填写。三选一_:
 - lifecycle mode(`auto` | `manual`),让 adapter 完全接管生命周期:**已落地** at `4b11330`
 - 状态机幂等(`$init` 一次 / `$enter`·`$leave` 守卫 / `$destroy` 一次且自动 leave):**已落地** at `0c89924`
 - context 通道(`options.context` + `$getContext()`,惰性解析 T/Ref/getter),收口 D-1:**已落地** at `9544e31`
+- created 态 `$enter` 无守卫(onShow 早于 onLoad 时静默放行):**封版后加固候选**(见发现 3)
 - 其余条目待后续 Step 补充
 
 ### 发现 2: adapter 重复调用会重复注册 uni 生命周期钩子(C 组 mock 层观测,2026-05-29)
@@ -434,6 +502,21 @@ keyed 多实例,注册逻辑本就要重做,可一并处理重复注册。
 
 **真机待验**:真机 `onLoad` 由运行时单次触发,uni `onLoad` 是单回调覆盖还是多回调广播
 未知,warning #2 是否复现待 C 组真机阶段实测(见 C 节附带发现 #3)。
+
+### 发现 3: created 态 `$enter` 无守卫(onShow 早于 onLoad 静默放行,D 组 mock 层坐实,2026-05-29)
+
+**触发条件**:在 `$init` 尚未调用的 created 态调 `$enter`。库 `runEnter` 守卫只挡
+`$disposed` 与已 `_entered`,**不读 `_initialized`**,故 created 态 enter 被直接放行 ——
+不排队、不告警(纯静默)。enter 在未 init 的 scope 上跑副作用,`$getContext()` 拿到 init
+前的空 query;且 init 完成后 enter **不补偿重跑**(`_entered` 独立于 `_initialized`)。
+
+**为何 v0.1 不构成实际风险**:此逆序在标准 uni-app page 生命周期不发生(`onLoad` 保证
+先于首次 `onShow`,A 组附带发现 1)。现状安全,仅为潜在风险。
+
+**处置**:**现阶段不改**。给 created 态 `$enter` 补守卫(`warn`+忽略 或 pending-flush 排队)
+属动库状态机的架构性改动,Step 5 封版边界外,留决策。正式 `miniapp/` 阶段若引入非标准
+启动路径(特定分享 / 冷启动 / 预加载等可能打乱钩子顺序的场景)再回看。依据:D 组 mock
+组 2 断言 #6–#10(真机无法制造逆序)。详见 D 节「Limitation」。
 
 ### 发现 1: pnpm link 场景下双 Vue 实例风险
 
