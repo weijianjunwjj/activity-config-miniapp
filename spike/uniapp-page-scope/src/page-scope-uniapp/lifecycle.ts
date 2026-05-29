@@ -23,13 +23,21 @@ import { shallowRef } from 'vue'
 import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import { definePageScope } from 'vue-page-scope'
 
+// [B] spike 工装：模块级缓存上一次创建的 scope,仅用于验证 scope identity
+//（第二次进入拿到的是 NEW 还是 SAME 实例）。不参与业务,B 组验证完可移除。
+let lastScopeRef: any = null
+
 export function useApplyScopeInMiniapp() {
   console.log('[adapter] useApplyScopeInMiniapp() called in setup')
+
+  const setupId = Math.random().toString(36).slice(2, 8)
+  console.log('[B] setup fired', 'setupId=', setupId)
 
   // shallowRef 持有 pageQuery，初值 {}。onLoad 触发前 context getter 读到的就是 {}。
   // 定义在函数内部，使 context getter 闭包绑定到本次调用的 pageQuery
   // （spike 单页面单实例，无需考虑多实例共享）。
   const pageQuery = shallowRef<Record<string, string>>({})
+  console.log('[B] pageQuery ref created', 'setupId=', setupId)
 
   const scope = definePageScope('apply', {
     lifecycle: 'manual',
@@ -73,6 +81,9 @@ export function useApplyScopeInMiniapp() {
     },
   })()
 
+  console.log('[B] scope created', 'setupId=', setupId, 'scopeRef=', scope === lastScopeRef ? 'SAME' : 'NEW')
+  lastScopeRef = scope
+
   // TODO(miniapp 正式工程): scope id 复用检测 / routeSignature 守卫。
   //   SPEC §6.5「同页面不同活动 push 时销毁旧 scope 重建新」—— adapter 在 onLoad
   //   拿到新 routeSignature 后比对 registry 中同 id scope 的旧 signature，不同则
@@ -82,25 +93,25 @@ export function useApplyScopeInMiniapp() {
     console.log('[adapter] uni onLoad fired, query =', query)
     pageQuery.value = (query || {}) as Record<string, string>
     scope.$init()
-    console.log('[A] onLoad', 'query=', query, '$status.active=', scope.$status.active, '$disposed=', scope.$disposed)
+    console.log('[A] onLoad', 'query=', query, '$status.active=', scope.$status.active, '$disposed=', scope.$disposed, 'setupId=', setupId)
   })
 
   onShow(() => {
     console.log('[adapter] uni onShow fired → scope.$enter()')
     scope.$enter()
-    console.log('[A] onShow', '$status.active=', scope.$status.active, '$disposed=', scope.$disposed)
+    console.log('[A] onShow', '$status.active=', scope.$status.active, '$disposed=', scope.$disposed, 'setupId=', setupId)
   })
 
   onHide(() => {
     console.log('[adapter] uni onHide fired → scope.$leave()')
     scope.$leave()
-    console.log('[A] onHide', '$status.active=', scope.$status.active, '$disposed=', scope.$disposed)
+    console.log('[A] onHide', '$status.active=', scope.$status.active, '$disposed=', scope.$disposed, 'setupId=', setupId)
   })
 
   onUnload(() => {
     console.log('[adapter] uni onUnload fired → scope.$destroy()')
     scope.$destroy()
-    console.log('[A] onUnload', '$status.active=', scope.$status.active, '$disposed=', scope.$disposed)
+    console.log('[A] onUnload', '$status.active=', scope.$status.active, '$disposed=', scope.$disposed, 'setupId=', setupId)
   })
 
   return scope
