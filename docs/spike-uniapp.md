@@ -15,8 +15,10 @@ spike 全过程与最终结论。**未产出本文档之前,不允许在正式 `
 | uni-app 版本 | `@dcloudio/uni-app@3.0.0-4080420251103001` |
 | Vue 版本 | 3.5.34 |
 | 包管理器 | pnpm 9.15.2 / node 24.14.1 |
-| 微信开发者工具版本 | _待真机预览时填_ |
-| 微信基础库版本 | _待真机预览时填_ |
+| 微信开发者工具版本 | Stable 1.06.2303060(LazyCodeLoading = false) |
+| 微信基础库版本 | 3.16.1 |
+| 微信客户端版本 | 8.0.73 |
+| 真机 | iPhone(iOS 17.2.1) |
 
 ## SPEC 偏差清单
 
@@ -215,11 +217,42 @@ GPT validation report — **Registry disposed-reuse fix**:
 
 ### A. 编译与加载
 
-- [ ] miniapp 能 `import` vue-page-scope
-- [ ] TypeScript 类型定义在 uni-app 项目中正常解析
-- [ ] 包内 ESM/CJS exports 字段被正确选择
-- [ ] dev 调试代码不触发小程序端报错
-- [ ] 微信开发者工具预览 + 真机预览均不报编译错误
+- [x] miniapp 能 `import` vue-page-scope
+- [x] TypeScript 类型定义在 uni-app 项目中正常解析
+- [x] 包内 ESM/CJS exports 字段被正确选择
+- [x] dev 调试代码不触发小程序端报错
+- [x] 微信开发者工具预览 + 真机预览均不报编译错误
+
+**结论:Pass(无 Level 1 / Level 2 fallback)。** adapter 四钩子映射
+`onLoad→$init` / `onShow→$enter` / `onHide→$leave` / `onUnload→$destroy`
+在真机微信小程序运行时完全对得上 mock 假设。
+
+**三场景关键日志摘要**(真机 Console 过滤前缀 `[A]`):
+
+- **A1 首次进入**(`navigateTo` 到 apply 带 `?activityId=abc`):`onLoad` 触发
+  携带正确 query → adapter 调 `$init` → `onShow` 触发 → adapter 调 `$enter` →
+  `$status.active` 由 false 翻 true,`$disposed` 全程 false。
+- **A2 切微信到后台再回来**:page `onHide` 触发 → adapter 调 `$leave` → `active`
+  落 false → page `onShow` 触发 → adapter 调 `$enter` → `active` 回 true。
+  这是上轮 mock **序列 A** 的真机闭环 —— `entered⇄left` 环在真实运行时下可反复翻转。
+- **A3 `navigateBack` 返回上一页**:**未触发** `onHide`,`onUnload` 直接触发
+  (entered 态裸销毁)→ adapter 调 `$destroy` → 库内 `if (controller.isEntered())
+  runLeave()` 自动先补一次 leave(日志可见 `[apply.scope] leave() fired` 出现在
+  `$destroy` 调用之后)→ `$disposed` 翻 true。这是上轮 mock **序列 B** 的真机闭环
+  —— 库支持从 entered 直接销毁,不撞 guard,自动补 leave。
+
+**附带发现**(不影响 A 组判定,记录备查):
+
+1. uni-app **App 级** `onHide`/`onShow` 与 **page 级**钩子是两套独立事件,A2 场景下
+   App 级先于 page 级触发。adapter 当前只监听 page 级,App 级保留作未来"区分应用切
+   后台 vs 页面被遮挡(被 `navigateTo` 盖住)"的可用通道。v0.1 用不上。
+2. `navigateTo` 跳转时旧页面走 `onHide` 但不销毁(保留在栈中);`navigateBack` 时
+   旧页 `onShow` 触发。这对后续若有"返回入口页时刷新数据"类需求有参考意义,但与
+   adapter 行为无关。
+3. 当前环境 `LazyCodeLoading: false`(代码非按需加载,所有 page 模块启动时一次性
+   注入)。这是默认安全配置,A 组判定基于此。未来若项目改为 `LazyCodeLoading: true`,
+   **B 组(生产构建下 composition 钩子绑定时序)需补一轮验证** —— 按需加载会改变模块
+   初始化时机,可能影响 setup 阶段闭包变量的解析时序。
 
 ### B. 响应式核心
 
