@@ -294,9 +294,13 @@ composition 钩子绑定时序、setup 闭包变量隔离、scope 实例 identit
 
 ### C. Owner 模型与依赖注入
 
-- [ ] setup 内 `useApplyScopeInMiniapp()` 能创建 scope 并 provide
-- [ ] 子组件 `injectPageScope()` 能拿到 scope
-- [ ] 同一 scope id 重复调用复用实例(不重复触发 init)
+- [x] setup 内 `useApplyScopeInMiniapp()` 能创建 scope 并 provide
+- [x] 子组件 `injectPageScope()` 能拿到 scope
+- [x] 同一 scope id 重复调用复用实例(不重复触发 init)
+
+**结论:Pass(无 Level 1 / Level 2 fallback)。** provide/inject 在微信小程序真机运行时
+跨组件边界成立,子组件 `injectPageScope()` 拿到的就是页面 owner 那一个 scope 实例,
+init 真机单跑。
 
 **阶段一(mock 层,已完成 2026-05-29):13/13 断言 PASS,零非预期 warning。**
 零库改动(库停 `v0.2.0-alpha.1`)。验证脚本
@@ -311,7 +315,7 @@ mock 用真实 `@vue/runtime-core` 的 provide/inject,在父 setup → 子 setup
 ④第二次调用不触发 init(沿用 Step 4/5 的 init 副作用代理:`$source.routeSignature`
 只被写一次,未二次覆盖;不访问私有 `_initialized`)⑤–⑪附加验证(见附带发现)。
 
-**阶段二(真机层):工装已就位,真机结论待用户跑后填写。**
+**阶段二(真机层,已完成 2026-05-29):Pass。**
 工装:`SpikeCChildProbe.vue`(C 组专用 probe 子组件,带 Spike/Probe 标记,不进正式
 `miniapp/`;setup 内 `injectPageScope()` + 打 `[C]` identity 日志)+ `spike-c-scope-tag.ts`
 (给 scope 对象分配可读 tag 供真机比对 identity)。apply 页在 owner 拿到 scope 那刻
@@ -319,34 +323,36 @@ mock 用真实 `@vue/runtime-core` 的 provide/inject,在父 setup → 子 setup
 `pnpm build:mp-weixin` 通过。环境前提与 A/B 一致:`LazyCodeLoading: false`、基础库
 3.16.1、iOS 17.2.1、微信 8.0.73。
 
-**结论:_待真机三场景跑完后填写(Pass / Level 1 / Level 2)_。**
+**真机日志摘要**(真机 Console 过滤前缀 `[C]`):
 
-**三场景日志摘要**(真机 Console 过滤前缀 `[C]`,_待填_):
+- **C1 首次进入 + C3 多子组件**:`[C] page owner scope (provided) c-scope-1` →
+  `[C] inject got scope c-scope-1 probe=probe-A disposed=false` →
+  `[C] inject got scope c-scope-1 probe=probe-B disposed=false`。三处 identity 全为
+  `c-scope-1` —— owner 与两个 probe 是同一 scope 对象。日志顺序 owner-provided 先于两条
+  inject,证实页面 setup 的 provide 早于子组件 setup 的 inject,时序在
+  `LazyCodeLoading: false` 下稳定。
+- **C2 init 单跑(主验,贴业务真实路径)**:`[apply.scope] init() via context abc activityId=abc`
+  仅出现一次,`$source.routeSignature` 由空一次写成 `activityId=abc`,无二次覆盖 ——
+  init 真机单跑确认。**未走第二次 `useApplyScopeInMiniapp()`。**
+- **顺带闭环(与 A 组一致)**:`onLoad → init() via context`(D-1 context 喂 query)→
+  `onShow → $enter → setInterval` 起,`$status.active` 翻 true,页面
+  `counter (interval driven)` 自增 —— 证实 enter 的 interval 真机正常运行。
 
-- **C1 进入 apply 页**:_待填_ —— 页面 `[C] page owner scope (provided) <tag>` →
-  子组件 `[C] inject got scope <tag>` → 比对页面 provide 与子组件 inject 的 tag 是否一致。
-- **C2 子组件 inject 命中同一 scope + init 单次(主验,贴业务真实路径)**:_待填_ ——
-  两个 probe inject 到的 tag 一致且与页面 provide 同一;`$source.routeSignature` 全程只被
-  写一次(init 单跑)。**不靠第二次 `useApplyScopeInMiniapp()`。**
-- **C3 多子组件**:_待填_ —— 两个 `SpikeCChildProbe` 各 `injectPageScope()`,确认都拿到同一 scope。
-
-**附带发现**(真机跑完后填,记录备查):
+**附带发现**(记录备查):
 
 1. **C3 多子组件场景为「附加验证,扩展自清单第 3 项」** —— SPEC §7.1 C 组清单原文只列
    「同一 scope id 重复调用复用实例」,C3「多个子组件 inject 同一 scope」是对该项的扩展
    验证,非清单原文。子组件只验 DI 通路本身(identity 相同即够)。
-2. **库对误用 `useXxxScope` 当 inject 有 dev 提示(warning #1)** —— 单 owner 模型下,
-   第二次调用 `useApplyScopeInMiniapp()`(即第二次 `useXxxScope()`)命中 registry-active
-   分支会打 dev warning「scope "apply" 已存在…子组件请使用 `injectPageScope()`」。这是库
-   设计的反模式提示(劝开发者子组件走 inject 而非重复 use),非 bug。阶段一 mock 已观测到。
-3. **warning #2(adapter 重复注册 uni `onLoad` 导致两次 `$init`)真机是否复现:_待填_** ——
-   mock 层下,第二次 `useApplyScopeInMiniapp()` 让 adapter 二次注册了 uni `onLoad` 钩子,
-   单次 `triggers.load()` 触发两个回调都 `$init()`,第二次命中 Step 3「`$init` 只能调用
-   一次」幂等守卫再打一条 warning。真机 `onLoad` 由运行时单次触发,取决于 uni `onLoad`
-   是**单回调覆盖**还是**多回调广播**,可能与 mock 不一致。**此条仅作附带发现,不进 C 组
-   Pass/Fail 判定。**(可选:真机另测一次第二次 `useApplyScopeInMiniapp()` 观测。)
-4. **响应式跨组件读 state(如顺带验):_待填_** —— probe 子组件经 inject 拿到的 scope 读
-   `$source` 等 state,作附带记录,不撑大 C 组范围。
+2. **库对误用 `useApplyScopeInMiniapp()` 当 inject 有 dev 提示(warning #1)** —— 单 owner
+   模型下,第二次调用命中 registry-active 分支会打 dev warning「scope "apply" 已存在…
+   子组件请使用 `injectPageScope()`」(阶段一 mock 已验)。本次真机 C2 走业务真实路径
+   (子组件 inject),未触发第二次调用,故真机未复现此 warning —— 符合预期。
+3. **warning #2 真机未触发** —— mock 层观察到的「第二次 `useApplyScopeInMiniapp()` 致
+   adapter 重复注册 uni `onLoad`、单次 load 触发两次 `$init`、第二次撞 Step 3 幂等守卫」
+   一链,本次真机 C2 未走第二次调用路径,故未触发、未复现。该 mock/真机差异悬念
+   (uni `onLoad` 单回调覆盖 vs 多回调广播)留待后续需要时验,**不进 C 组 Pass/Fail 判定**。
+4. **响应式跨组件读 state** —— 本次只验 DI 通路本身,未专门验子组件读 `scope.state` 的
+   响应式,留作未来附带。
 
 ### D. 生命周期映射(最关键)
 
