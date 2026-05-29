@@ -82,21 +82,25 @@ export function useApplyScopeInMiniapp() {
     console.log('[adapter] uni onLoad fired, query =', query)
     pageQuery.value = (query || {}) as Record<string, string>
     scope.$init()
+    console.log('[A] onLoad', 'query=', query, '$status.active=', scope.$status.active, '$disposed=', scope.$disposed)
   })
 
   onShow(() => {
     console.log('[adapter] uni onShow fired → scope.$enter()')
     scope.$enter()
+    console.log('[A] onShow', '$status.active=', scope.$status.active, '$disposed=', scope.$disposed)
   })
 
   onHide(() => {
     console.log('[adapter] uni onHide fired → scope.$leave()')
     scope.$leave()
+    console.log('[A] onHide', '$status.active=', scope.$status.active, '$disposed=', scope.$disposed)
   })
 
   onUnload(() => {
     console.log('[adapter] uni onUnload fired → scope.$destroy()')
     scope.$destroy()
+    console.log('[A] onUnload', '$status.active=', scope.$status.active, '$disposed=', scope.$disposed)
   })
 
   return scope
