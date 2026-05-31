@@ -10,8 +10,16 @@
     <text class="row">$status.mounted: {{ scope.$status.mounted }}</text>
     <text class="row">$disposed: {{ scope.$disposed }}</text>
 
-    <button class="btn" @tap="triggerAsync">simulateAsyncWrite (1.5s)</button>
+    <!-- E 组真机探针:$loading 两个 key 实时显示,肉眼看 true→false 归位(resolve / reject 双路径)。 -->
+    <text class="row loading">$loading.simulateAsyncWrite: {{ scope.$loading.simulateAsyncWrite === undefined ? '(未触发)' : scope.$loading.simulateAsyncWrite }}</text>
+    <text class="row loading">$loading.simulateAsyncReject: {{ scope.$loading.simulateAsyncReject === undefined ? '(未触发)' : scope.$loading.simulateAsyncReject }}</text>
+
+    <button class="btn" @tap="triggerAsync">simulateAsyncWrite (1.5s, resolve)</button>
+    <button class="btn" @tap="triggerReject">simulateAsyncReject (1.5s, reject)</button>
     <button class="btn" @tap="goBack">navigateBack</button>
+
+    <!-- reject 探针提示:点 reject 按钮后控制台会有一条 Uncaught (in promise) Error: x,是探针故意 reject,预期内非 bug。 -->
+    <text class="row note">注:点 reject 按钮后控制台报 "Uncaught Error: x" 为探针故意 reject,预期内,非 bug。</text>
 
     <!-- C 组工装:两个 probe 子组件,各自 injectPageScope() 验 DI 通路(C3 多子组件场景)。 -->
     <SpikeCChildProbe probe-name="probe-A" />
@@ -34,6 +42,15 @@ function triggerAsync() {
   scope.simulateAsyncWrite(1500)
 }
 
+function triggerReject() {
+  // E 组真机探针:reject 路径。action 返回的 Promise 故意 reject,这里 catch 掉,
+  // 避免页面层冒出未处理 rejection;但库 action 包装层内部已先接住 reject 归位 $loading,
+  // 故控制台仍可能见到库包装的 Promise 的 "Uncaught (in promise) Error: x" —— 预期内,非 bug。
+  scope.simulateAsyncReject(1500).catch((e: any) => {
+    console.log('[apply page] simulateAsyncReject rejected (预期内):', e && e.message)
+  })
+}
+
 function goBack() {
   uni.navigateBack()
 }
@@ -53,6 +70,15 @@ function goBack() {
   font-size: 26rpx;
   margin-bottom: 12rpx;
   color: #333;
+}
+.loading {
+  color: #c00;
+  font-weight: bold;
+}
+.note {
+  color: #999;
+  font-size: 22rpx;
+  margin-top: 16rpx;
 }
 .btn {
   margin-top: 30rpx;

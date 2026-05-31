@@ -61,6 +61,16 @@ export function useApplyScopeInMiniapp() {
         this.counter += 100
         console.log('[apply.scope] simulateAsyncWrite done, counter =', this.counter)
       },
+      // E 组真机探针:reject 路径 —— 验 $loading 失败也归位(库 finishLoading 接 reject 分支)。
+      // 1.5s 后裸 Promise.reject(reject 前不写任何 state,纯验 $loading 归位,不验回写)。
+      // 库 action 包装层把 $loading[simulateAsyncReject] 从 true 归 false。spike 工装,不进正式 miniapp。
+      // 注意:点此按钮后控制台会有一条 "Uncaught (in promise) Error: x" —— 探针故意 reject,预期内,非 bug。
+      async simulateAsyncReject(this: any, delayMs = 1500) {
+        console.log('[apply.scope] simulateAsyncReject start (将在', delayMs, 'ms 后故意 reject,控制台报 Uncaught Error: x 是预期的)')
+        await new Promise((_resolve, reject) =>
+          setTimeout(() => reject(new Error('x')), delayMs),
+        )
+      },
     },
     init(this: any) {
       // 路由参数走 context 通道：init 触发那刻读 query 喂给 source。
