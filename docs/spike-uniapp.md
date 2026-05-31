@@ -441,9 +441,71 @@ onLoad(逆序,真机做不到)③onHide→leave 暂停 ④onUnload→destroy ⑤
 
 ### E. 异步与销毁
 
-- [ ] scope 销毁后异步回写不崩溃
-- [ ] `effectScope.stop()` 实际触发,响应式订阅被释放
-- [ ] 异步 action 返回的 `$loading` 自动归位
+- [x] scope 销毁后异步回写不崩溃
+- [x] `effectScope.stop()` 实际触发,响应式订阅被释放
+- [x] 异步 action 返回的 `$loading` 自动归位
+
+**结论:Pass(无 Level 1 / Level 2 fallback)。** 三条 mock 全 PASS(31/31 断言,
+commit `0cf48fe`)、真机全闭环。销毁后裸异步回调真机回来且不崩,`$loading` resolve/reject
+双路径真机肉眼归位,`effectScope.stop()` 释放订阅由 mock 决定性坐实 + D 组 interval 真机旁证。
+
+**阶段一(mock 层,已完成 2026-05-31):31/31 断言 PASS,恰 1 条预期 warn(精确匹配 + 标注)。**
+零库改动(库停 `v0.2.0-alpha.1`)、零 adapter 改动。验证脚本
+`src/__verify__/groupE-async-destroy.ts`(命名 `groupE-`,与已封版 Step 划开);`run.mjs`
+把 uni-app mock 的 alias 条件扩到含 `groupE`(复用同一份 `step5-uni-app-mock`)。裸 `setTimeout`
+用测试侧 `globalThis.setTimeout/clearTimeout` 覆盖 + 手动 tick 坐实(D 组 fake timer 手法复用);
+reject 路径用 mock 层临时 reject action 对库 `$loading` 行为断言。
+
+- **断言分布**:第 1 条拆两子场景 —— 1a-guarded(`counter` 顶层 key,守卫短路)#1–10、
+  1b-unguarded(`$source` 容器,stop 兜底)#11–16;第 2 条(`effectScope.stop` 释放订阅)
+  #17–24;第 3 条(`$loading` 双路径)#25–29。
+- **唯一预期 warn**:`[vue-page-scope] scope "apply" 已销毁,忽略对 "counter" 的写入`
+  (1a 守卫打,脚本精确匹配 + 断言仅此 1 条)。
+
+**阶段二(真机层,已完成 2026-06-01):Pass。** 探针:apply 页 `simulateAsyncWrite`(裸
+`setTimeout` 1.5s resolve)、`simulateAsyncReject`(裸 Promise 1.5s reject)两个按钮 + 实时
+显示 `$loading.simulateAsyncWrite` / `$loading.simulateAsyncReject` 两行(探针,不进正式
+`miniapp/`)+ `navigateBack`。生命周期注册四钩子零改动,diff 只落 adapter actions 区(加
+reject 探针)+ apply 页(按钮/显示)。`pnpm build:mp-weixin` 通过。环境前提与 A–D 一致:
+`LazyCodeLoading: false`、基础库 3.16.1、iOS 17.2.1、微信 8.0.73。
+
+**真机场景日志摘要**(微信开发者工具导入 `dist/dev/mp-weixin`,Console 关注
+`[A]` / `[adapter]` / `[apply.scope]`):
+
+- **E1 销毁后裸异步回调(第 1 条主验)**:进 apply 页(`?activityId=abc`),点
+  `simulateAsyncWrite`(`simulateAsyncWrite start 1500`)→ 立刻 `navigateBack`
+  (`App route: openType: navigateBack`)→ `onUnload` → `scope.$destroy()` →
+  `leave() fired`(entered 态裸销毁,库自动补 leave,排 destroy 之后,与 A3/D3 一致)→
+  `onUnload $status.active=false $disposed=true`。回到 index 页约 1.5s 后:
+  `simulateAsyncWrite done, counter = 1` —— 裸 `setTimeout` 回调真机确实回来(运行时未随
+  `onUnload` clear 裸 timer),小程序无崩溃、无红屏,回 index 后可正常操作。`counter` 停在
+  interval 销毁前累计值(1),回调体 `+100` 未写入。
+- **E3 `$loading` resolve 归位(第 3 条)**:点 `simulateAsyncWrite`,页面
+  `$loading.simulateAsyncWrite` 由 `(未触发)` → `true`(调用中)→ 1.5s resolve 后 `false`
+  (归位),`true→false` 真机肉眼可见。
+- **E3 `$loading` reject 归位(第 3 条)**:点 `simulateAsyncReject`,`$loading.simulateAsyncReject`
+  `(未触发)` → `true` → 1.5s reject 后 `false`(归位)。坐实库
+  `Promise.resolve(result).then(finishLoading, finishLoading)` reject 路径也归位。控制台
+  `Uncaught (in promise) Error: x` 为探针故意 reject,预期内。
+
+**真机与 mock 的一处差异(如实标注,不阻塞 Pass)**:mock 1a 中,销毁后写 `counter` 命中
+`$disposed` setter 守卫、短路 + 打预期 warn。真机 E1 中,`counter` 停在 1(未被回调 `+100`
+写入)——「写不进」的直接证据成立,但守卫 warn(`已销毁,忽略对 "counter" 的写入`)在真机
+All/Warn tab 未观测到复现。据此:E 组第 1 条「销毁后异步回写不崩」真机闭环成立(回调回来 +
+counter 未被污染 + 不崩,三事实齐),守卫短路这一机制层的直接证据仍以 mock 精确匹配为准,
+真机未复现 warn 如实记录,不硬判「守卫真机生效」。这是 A–D 期间真机/mock 出入时一贯的处置:
+以真机实际观测为准,差异如实标。
+
+**附带发现**(记录备查):
+
+1. **第 2 条 computed 语义校正**:`effectScope.stop()` 只断 computed 作为 reactive effect 的
+   订阅(不再 push 通知 watcher),不冻结其惰性 getter —— destroy 后主动读 `.value` 遇脏依赖
+   照常 lazy 重算(mock 实测 2→1998)。故「stop 释放订阅」的决定性证据落在 watch 不再触发
+   (第 2 条①),computed 那条如实断言「惰性读会重算」。这是 Vue 的正确语义,非 stop 失效。
+   E 组真机未单独复验 computed(按原计划靠 D2 interval 旁证 stop 链路)。
+2. **微信框架自身 warning**:真机首页回流时观察到
+   `21 listeners of event WindowInfoChanged ... possibly causing memory leak` —— 这是微信运行时
+   `WindowInfoChanged` 监听器堆积,**非 vue-page-scope 打的**,与 adapter/库行为无关,记录排除。
 
 ### F. 浏览器 API 守卫
 
@@ -487,6 +549,7 @@ _待 A–I 九组全部跑完后填写。三选一_:
 - 状态机幂等(`$init` 一次 / `$enter`·`$leave` 守卫 / `$destroy` 一次且自动 leave):**已落地** at `0c89924`
 - context 通道(`options.context` + `$getContext()`,惰性解析 T/Ref/getter),收口 D-1:**已落地** at `9544e31`
 - created 态 `$enter` 无守卫(onShow 早于 onLoad 时静默放行):**封版后加固候选**(见发现 3)
+- disposed 后写 state 守卫覆盖不完整(reactive 容器无写守卫):**封版后加固候选**(见发现 4)
 - 其余条目待后续 Step 补充
 
 ### 发现 2: adapter 重复调用会重复注册 uni 生命周期钩子(C 组 mock 层观测,2026-05-29)
@@ -524,6 +587,24 @@ keyed 多实例,注册逻辑本就要重做,可一并处理重复注册。
 属动库状态机的架构性改动,Step 5 封版边界外,留决策。正式 `miniapp/` 阶段若引入非标准
 启动路径(特定分享 / 冷启动 / 预加载等可能打乱钩子顺序的场景)再回看。依据:D 组 mock
 组 2 断言 #6–#10(真机无法制造逆序)。详见 D 节「Limitation」。
+
+### 发现 4: disposed 后写 state 的守卫覆盖不完整(reactive 容器无 `$disposed` 写守卫,E 组回读 + mock 1b 坐实,2026-05-31)
+
+**库行为**:`$disposed` setter 写守卫只覆盖 `initialState` 里 `Object.keys` 枚举到的声明顶层
+state key(及 `$patch`)。直接挂载的 reactive 容器(`$source` / `$loading` / `$state` /
+`$status`)无写守卫 —— disposed 后 `scope.$source.x = ...`、`scope.$state.dynamicKey = ...`
+等写得进(mock 1b② 实测:写进 + 静默无 warn);运行期通过 `$patch` 新增或 `$state` 直接挂
+的动态 key 也不在守卫范围。
+
+**为何 v0.1 不构成实际风险**:库「不崩」的整体保证靠 `effectScope.stop()` 断订阅兜底
+(disposed 后即便写进也无 watch/computed 被触发,mock 1c + 第 2 条坐实),而非靠 setter 全
+覆盖拦截。写进去的是无人监听的死值,不引发副作用、不崩。探针当前测的 `counter` 恰落在
+「有守卫」那类,故现象为「写不进」。
+
+**处置**:**现阶段不改**。给 reactive 容器补全 `$disposed` 写守卫属动状态机 / 核心写路径的
+架构性改动,Step 5 封版边界外,留决策。这是 D 组同类处置:库无全覆盖守卫 = 如实记
+limitation 的理由,不是改库的理由。正式 `miniapp/` 阶段若出现「disposed 后异步回写容器字段
+且需拦截」的真实场景再回看。依据:E 组回读 + mock 1b 断言 #11–16。
 
 ### 发现 1: pnpm link 场景下双 Vue 实例风险
 
