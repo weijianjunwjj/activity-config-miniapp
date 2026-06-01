@@ -31,7 +31,7 @@ spike 全过程与最终结论。**未产出本文档之前,不允许在正式 `
 | D-2 | §6.4 `onPageHide → leave()` 自动映射 | 库 v0.1 通过 Vue 的 `onDeactivated` 触发 leave,uni-app 的 `onPageHide` 不会触发 `onDeactivated`,因此该自动映射在小程序端不成立 | **修库 + 改 adapter**:v0.2 把 `$leave()` 公开为公共方法,adapter 在 `onPageHide` 显式调用(Step 1 已落地公共 API,adapter 接入待 Step 后续) |
 | D-3 | §6.4 `onUnload → destroy + scope.stop()` 自动映射 | 库 v0.1 通过 `onBeforeUnmount` 触发 destroy,uni-app 的 `onUnload` 是否触发 `onBeforeUnmount` 需 D 组实测 | **待 D 组实测确认**,可能需要 adapter 显式调用 `$destroy()` |
 | D-4 | §6.5 同 scopeId 不同 routeSignature 销毁重建 | 库内部 `scopeRegistry` 在 `useXxxScope()` 时一旦命中就直接复用,没有"主动销毁再创建"的钩子;要做销毁重建,adapter 必须在调用 `useXxxScope()` 之前主动 `$destroy()` | **改 adapter**:adapter 在 onLoad 拿到新 routeSignature 后,若 registry 已有同 id 的 scope,对比 signature → 不同则 `$destroy()` 旧的再重建 |
-| F-1 | §7.1 F 组 浏览器 API 守卫 | 库已对 `window` 做了 `typeof window !== 'undefined'` 守卫;`isDev` 走 `process.env.NODE_ENV`,Vite 编译时内联,小程序端不会真访问 `process` | **提前 ✅**,F 组实测时再二次确认 |
+| F-1 | §7.1 F 组 浏览器 API 守卫 | 库已对 `window` 做了 `typeof window !== 'undefined'` 守卫;`isDev` 走 `process.env.NODE_ENV`,Vite 编译时内联,小程序端不会真访问 `process` | **✅ 已收口**(F 组回读 src+dist 双核对 + 真机 Error tab 无报错坐实) |
 
 ## v0.2-alpha 演进日志
 
@@ -509,8 +509,54 @@ counter 未被污染 + 不崩,三事实齐),守卫短路这一机制层的直接
 
 ### F. 浏览器 API 守卫
 
-- [ ] 库内任何 `window` / `document` / `localStorage` 访问都有 `typeof xxx !== 'undefined'` 守卫
-- [ ] devtools 挂载点在小程序端不触发
+- [x] 库内任何 `window` / `document` / `localStorage` 访问都有 `typeof xxx !== 'undefined'` 守卫
+- [x] devtools 挂载点在小程序端不触发
+
+**结论:Pass(无 Level 1 / Level 2 fallback)。** 库 + adapter 浏览器全局触点源码审计全 ✅,
+真机 Error tab 无任何 ReferenceError 类报错。SPEC F-1 偏差(§「SPEC 偏差清单」)标的「提前 ✅」
+正式收口。
+
+**F 组性质与 A–E 不同**:验的是「库/adapter 不触碰小程序端缺失的浏览器全局」,属源码静态属性 +
+编译期/运行时探测,**非运行时行为/时序**。故 **F 组不走 mock 阶段** —— mock 在 happy-dom 下有
+`window`/`document`,会消解「小程序端无这些全局」的前提、产生假阳性。F 组主证据为**源码审计(回读)
++ 真机预览无报错**。
+
+**回读核实(库 src + dist 字节级双核对 + adapter)**:实际运行产物经 `node_modules/vue-page-scope`
+symlink → 库仓库,adapter `import 'vue-page-scope'` 经 `package.json` `exports` 解析到
+`dist/index.esm.js`(**非** `src/index.js`)。回读已逐行核对 `src/index.js` 与 `dist/index.esm.js`
+两守卫块字节级一致。
+
+- **`window`**:库内唯一触点 `src/index.js:67-68`(dist `:164-165`),
+  `if (isDev && typeof window !== 'undefined') { window.__VUE_PAGE_SCOPE__ = {...} }` ——
+  `typeof window` 守卫 + `isDev` 前置短路,双重拦截。
+- **`isDev` 路径**:`src/index.js:44-51`,运行时 `typeof process !== 'undefined' && process.env && ...`
+  探测,整段包 `try/catch`。**非编译期内联,是运行时 `typeof` 探测** —— 小程序端 `process` 不存在 →
+  `typeof` 返回 `'undefined'` → `isDev=false`,且 `try/catch` 兜底。库在小程序端**不真访问 `process`
+  的属性**(`typeof` 不触发属性读取),`warn()` 全静默、devtools 挂载整段被 `isDev` 短路跳过。
+- **devtools 挂载点**:`window.__VUE_PAGE_SCOPE__` 挂载块(`src/index.js:66-78`)整体被
+  `if (isDev && typeof window !== 'undefined')` 包住,小程序端整段跳过、零裸访问、零抛错。块内只引用
+  模块内 `scopeRegistry`(Map),`get scopes()` getter 不连带访问 `document` 或其他浏览器全局。
+- **`document` / `localStorage` / `sessionStorage` / `navigator` / `global` / `globalThis`**:库
+  src + dist + adapter 三处 grep 全零命中,完全未触碰。
+- **adapter 侧**(`page-scope-uniapp/` `index.ts` / `bridge.ts` / `lifecycle.ts`):六类浏览器/Node
+  全局零命中,无裸访问、无待修项。adapter 只用 vue(`shallowRef`)、`@dcloudio/uni-app`(四生命周期)、
+  库(`definePageScope`)、及小程序原生支持的通用 API(`setTimeout`/`Date.now`/`Math.random`/`console`)。
+
+**真机确认(复用 E 组 build `983cdb9`,无新探针)**:微信开发者工具导入 `dist/dev/mp-weixin`,进
+apply 页,vConsole Error tab 无任何 `ReferenceError` / `xxx is not defined` 报错。环境前提与 A–E
+一致:`LazyCodeLoading: false`、基础库 3.16.1、iOS 17.2.1、微信 8.0.73。本组真机是对 A 组
+「编译加载不报错 + dev 调试代码不触发小程序端报错」(A 组清单第 4 项 ✅)的**专项复核**,聚焦 Error tab。
+
+**附带说明**(记录备查):
+
+1. **timer 非守卫范围**:库 `$setInterval`/`clearInterval`(`src/index.js:419-440`)为裸调用、
+   未做 `typeof` 探测,但 `setInterval`/`clearInterval` 是 ECMAScript 宿主通用 timer、微信小程序运行时
+   原生提供(A–E 真机 interval 一直正常),不属 `window`/`document` 这类小程序端会缺失的 DOM 全局,
+   不构成 ReferenceError 风险。**不计入浏览器全局守卫范围,不标 limitation。**
+2. **库 `package.json` version 待对齐**(收尾处理,F 组不动):库 `package.json` 标 `version: 0.1.1`,
+   与封版 git tag `v0.2.0-alpha.1` + CHANGELOG `[0.2.0-alpha.1]` 不一致,疑为 version 字段未随 tag
+   更新。不影响 F 组判定(F 组验守卫,与版本号无关),记为待办,留 A–I 全部跑完、库收尾时统一对齐,
+   F 组阶段不改 `package.json`。
 
 ### G. Scope ID 冲突
 
