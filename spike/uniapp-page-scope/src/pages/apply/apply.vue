@@ -18,6 +18,11 @@
     <button class="btn" @tap="triggerReject">simulateAsyncReject (1.5s, reject)</button>
     <button class="btn" @tap="goBack">navigateBack</button>
 
+    <!-- I 组真机探针:submit 重复点击 disabled(SPEC §5.3 前端边界,不做服务端幂等)。
+         :disabled="submitting" 置灰 + 点击逻辑 submitting 守卫挡第二次。复用现有
+         submitting 状态显示(上方第 7 行)。探针不进正式 miniapp。 -->
+    <button class="btn ibtn" :disabled="scope.submitting" @tap="onSubmit">I: submit (1.5s, disabled 期间挡二次点击)</button>
+
     <!-- G 组真机探针:同页二次 push —— navigateTo apply?activityId=xyz,从本 apply 实例(abc)
          再压一个同页同 id 不同 query 的 apply 实例(xyz),制造类 B 并发画像。
          预期:第二实例 setup 二次跑(新 setupId 日志)、命中 registry-active 复用 owner1 的 scope,
@@ -61,6 +66,22 @@ function goBack() {
   uni.navigateBack()
 }
 
+// I 组真机探针:submit 重复点击 disabled(SPEC §5.3 v0.1 前端边界,只验前端 disabled,
+// 不做/不验服务端幂等 clientSubmitId / 唯一约束)。disabled 期间二次点击被 submitting 守卫挡住。
+function onSubmit() {
+  if (scope.submitting) {
+    // disabled 语义:进行中再点直接 return,不发第二个请求。
+    console.log('[I] submit ignored (submitting=true, disabled 守卫挡住二次点击)')
+    return
+  }
+  scope.submitting = true
+  console.log('[I] submit fired, submitting→true')
+  setTimeout(() => {
+    scope.submitting = false
+    console.log('[I] submit done, submitting→false')
+  }, 1500)
+}
+
 // G 组真机探针:同页二次 push。从当前 apply 实例(通常 activityId=abc)再 navigateTo 一个
 // 同页同 id 不同 query 的 apply(activityId=xyz),不销毁当前实例(留栈,走 onHide)。
 // 用于真机制造 mock 里 triggers 手工造的「两实例压栈」链路;只读展示层探针,不进正式 miniapp。
@@ -99,5 +120,8 @@ function goPushSamePage() {
 }
 .gpush {
   background-color: #e6f0ff;
+}
+.ibtn {
+  background-color: #fff0e6;
 }
 </style>
