@@ -8,7 +8,7 @@ function normalizeField(field: ActivityField): Record<string, unknown> {
   const normalized: Record<string, unknown> = {}
 
   for (const key of sortedKeys) {
-    const value = (field as Record<string, unknown>)[key]
+    const value = (field as unknown as Record<string, unknown>)[key]
 
     if (value === undefined || value === null) continue
 
