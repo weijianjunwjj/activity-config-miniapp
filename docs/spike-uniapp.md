@@ -560,9 +560,124 @@ apply 页,vConsole Error tab 无任何 `ReferenceError` / `xxx is not defined` �
 
 ### G. Scope ID 冲突
 
-- [ ] 同一页面被 push 两次的行为已知
-- [ ] 不同 routeSignature 触发销毁旧 scope 重建新 scope 的逻辑生效
-- [ ] dev 环境 error 文案正确打印
+- [x] 同一页面被 push 两次的行为已知
+- [ ] ⚠️ **不同 routeSignature 触发销毁旧 scope 重建新 scope 的逻辑生效** —— **不勾 ✅。
+  该逻辑 = SPEC §6.5,属 D-4,deferred,未实现**(adapter 以 TODO 注释标记)。标为
+  ⚠️ limitation(见下「Limitation」节),mock 断言 6/7-meta + 真机 G-真机1/2 坐实库当前
+  无任何 destroy-rebuild。
+- [ ] ⚠️ **dev 环境 error 文案正确打印** —— **不勾 ✅。§6.5 error 文案绑定在 destroy-rebuild
+  上,D-4 不做则库代码中根本无此文案、无调用点**(G 组开组回读 grep 零命中 + mock 断言 7
+  运行时零冲突 error 坐实)。标为 ⚠️ limitation,非假勾,与第 2 项同根。
+
+**结论:Pass(无 Level 1 / Level 2 fallback)。** 三项中一项 ✅(同页二次 push 行为已知)、
+两项 ⚠️ limitation(destroy-rebuild + §6.5 error 文案,均 = D-4 deferred,如实标非假勾)。
+单实例路径干净;类 B 并发缺口 = D-4 deferred,如实记 limitation。处置同 D 组「onShow 早于
+onLoad」、E 组「守卫覆盖不全」——库无该能力 = 记 limitation 的理由,不是补它的理由。
+
+**G 组要钉死的两类场景**:
+- **类 A·时序型**(旧实例已 `$destroy` → registry self-evict → 再进同页干净建新):B 组 +
+  groupC/groupD 已闭环,G 组只轻量复核(mock 断言 8),不重测。
+- **类 B·并发型**(旧实例未销毁、onHide 留栈,同页不同 query 二次 push → 第二实例命中
+  registry-active 静默复用旧 scope → context 仍指实例 1 的 stale pageQuery → 实例 2 的
+  `$init()` 撞幂等守卫 + dev warning,query 进不去。无 destroy-rebuild、无 §6.5 error):
+  **这就是 D-4 缺口本体**,G 组主验。
+
+**阶段一(mock 层,已完成 2026-06-02):26/26 断言 PASS,恰 2 条预期 warning(精确匹配),
+零非预期 warning、零冲突 error。** 零库改动(库停 `v0.2.0-alpha.1`)、零 adapter 改动。
+验证脚本 `src/__verify__/groupG-scope-id-conflict.ts`(命名 `groupG-`,与已封版 Step 划开);
+`run.mjs` 把 uni-app mock 的 alias 条件扩到含 `groupG`(复用同一份 `step5-uni-app-mock`)。
+`step5-uni-app-mock` 增量导出 `hooks` 只读快照 —— 类 B 两 page 实例各自注册 onLoad 到共享
+`loadHooks`,按注册边界切片精确触发实例 2 那一条 onLoad(忠实「实例 2 的 onLoad 携新 query
+触发」,不让实例 1 的 onLoad 跟着重跑),不改既有 `triggers`/`onXxx` 行为,其余组不受影响。
+
+- **类 B 主链路**:owner1 `mountOwner()` → `load({abc})` → init 跑、`$source` 写成
+  `activityId=abc`、`show()` → enter(留栈不销毁)。owner2 第二次 `useApplyScopeInMiniapp()`
+  (**不传 injected,走 owner 路径**,避免 active 命中支的 injected-ignored warning 污染口径)
+  → 命中 active 缓存复用 owner1 scope → owner2 的 `load({xyz})` 调 `$init()`。
+- **核心断言 7-meta(G 组核心句)**:库对类 B 的**全部反应集合** = `{dup-owner ×1,
+  init-once ×1}`,集合内**无任何** signature 比对 / conflict 检测 / destroy-rebuild / §6.5
+  error 输出(一条复合断言钉死:`dupOwner===1 && initOnce===1 && injected===0 &&
+  other===0 && conflictError===0 && destroyCall===0`)。**这是 G 组核心结论:库把「路由冲突」
+  降维成「API 误用提示」,D-4 缺口如实暴露。**
+- **断言 1(identity 复用)**:owner2 二次调用 `=== scope1`(active 复用,对象 identity,
+  日志 `scopeRef=SAME`)。
+- **断言 4/4b(stale)**:owner2 `$init()` 命中幂等守卫后,`$source.routeSignature` 仍
+  `activityId=abc`、`activityId` 仍 `abc` —— 实例 2 的新 query `xyz` 写不进。
+- **断言 5(stale 另一面)**:`$getContext()` 反映 owner1 的 pageQuery(`abc`),非 owner2 的
+  `xyz` —— `options.context = () => pageQuery.value` 闭包绑定到**创建 scope 那次 setup
+  (owner1)的 pageQuery ref**;scope 被 owner2 复用,但 context getter 仍指 owner1 的
+  pageQuery。owner1/owner2 的 pageQuery 是两个独立 ref,绑定关系确定,故作硬断言(非降级)。
+- **断言 6(无 destroy)**:类 B 全程无 `$destroy` 被调用、`registry["apply"]` 始终是
+  scope1、scope1 始终未 disposed —— 无销毁重建。
+- **断言 2a/2b(两条预期 warning 拆分)**:2a —— owner2 二次调用恰打 1 条 dup-owner warning
+  (`scope "apply" 已存在…请用 injectPageScope()`,缺口指纹,非杂音);2b —— owner2 **不打**
+  injected-ignored warning(未传 injected,守住 owner 路径构造前提)。
+- **预期 warning 恰 2 条(精确匹配文案)**:① dup-owner(owner2 二次 `useApplyScopeInMiniapp()`
+  命中 active 缓存 `isFirstBinding=false` else 支)② init-once(owner2 onLoad 二次 `$init()`
+  命中 Step 3 幂等守卫)。两条同根于「类 B 第二次 owner 调用」,与 groupC 口径自洽。
+- **类 A 轻量复核(断言 8)**:scope1 `$destroy()`(entered 态裸销毁,库自动补 leave)→
+  self-evict 摘出 registry → 再 `definePageScope('apply')()` 返回**全新 scope(!== scope1)**、
+  初始未 disposed。B 组已闭环,G 组只为名下自洽。
+
+**阶段二(真机层,已完成 2026-06-02):Pass。** 探针:apply 页新增「同页二次 push」按钮
+(`navigateTo apply?activityId=xyz`,展示层探针,不进正式 `miniapp/`);stale 复用现有
+`$source.activityId` / `routeSignature` 展示行,无需新增只读文本。生命周期注册四钩子零改动。
+`pnpm build:mp-weixin` 通过。环境前提与 A–F 一致:`LazyCodeLoading: false`、基础库 3.16.1、
+iOS 17.2.1、微信 8.0.73。
+
+- **G-真机1 同页二次 push 起第二实例**:进 `apply?activityId=abc`(实例1)→ 不返回,点
+  「同页二次 push」按钮 → `navigateTo apply?activityId=xyz`。实例1 走 `onHide` 留栈不销毁;
+  第二实例**新 setupId**(`[B] setup fired` 打出与实例1 不同的 setupId)、`scopeRef=SAME`
+  (命中 registry-active 复用 owner1 的 scope)、`onLoad` 拿到 `xyz`、`onShow → enter →
+  active=true`。**uni-app 运行时允许同页同 id 两实例压栈、第二实例 setup 二次真跑 —— 真机
+  坐实**(mock 用 `triggers` 手工造的链路,真机确认 uni-app 自己就这么走,非 mock 假设)。
+- **G-真机2 stale 肉眼坐实**:第二实例 `onLoad` 的 query 是 `xyz`,但页面显示
+  `activityId: abc` / `routeSignature: activityId=abc`(复用 owner1 scope+context,context
+  闭包绑 owner1 pageQuery)。**与 mock 断言 4/5 真机互证** —— 实例 2 的新 query 写不进被复用
+  的 scope。
+- **G-真机3 不崩 + 回退**:第二实例 `navigateBack` 回实例1 → `onUnload → $destroy →
+  $disposed=true`,页面正常、无红屏、无 ReferenceError、vConsole Error tab 无报错。**不崩
+  达成。**
+
+**Limitation(G 组重点产出):库以单 owner 模型 + 反模式提示覆盖同 id 复用;routeSignature
+级冲突的销毁重建(SPEC §6.5)属 D-4,deferred。**
+
+1. **库层行为(中性陈述,不写负面)**:库以**单 owner 模型 + 反模式提示**(dup-owner warning)
+   覆盖同 id 复用 —— 同页同 id 二次 push 时,第二实例命中 registry-active 静默复用 owner1 的
+   scope,库打一条「你是不是该用 `injectPageScope()`」的反模式提示,**把「路由冲突」理解成
+   「你用错了 API」而非「路由变了需销毁重建」**。这条 warning 出现的位置(反模式劝退)恰是
+   D-4 缺口的指纹。
+2. **routeSignature 级冲突的销毁重建 = D-4,deferred**:SPEC §6.5「同页面不同活动 push 时
+   销毁旧 scope 重建新」属 D-4(keyed instance / 并发多实例),**adapter 以 TODO 注释标记**
+   (`lifecycle.ts:97-100`),留正式 `miniapp/` 工程实现。spike 阶段只测单页面单实例。
+   §6.5 dev error 文案绑定在 destroy-rebuild 上,D-4 不做则库代码中**根本无此文案、无调用点**。
+3. **真机独有发现 —— 共享 scope 连带销毁 + enter 撞 disposed 静默(counter 冻死)**:
+   G-真机3 中,第二实例与第一实例**共享同一 scope**(`scopeRef=SAME`);第二实例
+   `navigateBack` 销毁了该共享 scope。回到第一实例时其 `onShow` 触发、adapter 调 `$enter()`,
+   但 scope 已 disposed → `$enter` 撞库 disposed 守卫**静默放不进**(日志
+   `[A] onShow active=false disposed=true setupId=...` 坐实),interval 不重建,`counter`
+   (interval 驱动)冻死。**这是 singleton 模型下「销毁任一实例 = 共享 scope 对两实例都死」
+   的真机演示,正是 SPEC §6.5 要 keyed instance 的理由。记 limitation,不改。**
+4. **warning 真机复现**:真机 Warn tab 未专门采集,All tab 未见 dup-owner / init-once 两条
+   复现;机制层证据以 mock 精确匹配为准,真机未见复现**如实记录,不硬判**(同 E 组守卫 warn
+   真机未复现的处置 —— 以真机实际观测为准,mock/真机出入如实标)。
+
+**附带说明(记录备查)**:
+
+1. **真机 onLoad 单/多回调悬念(只观察不展开)** —— groupC 附带发现 #3 留过的悬念(真机
+   uni-app `onLoad` 是单回调覆盖还是多回调广播)。G 组真机第一次有「同页两实例真实压栈」
+   场景,顺带观察第二实例 `onLoad` 触发时 `$init` 被调几次、init-once warning 出现几条。
+   **只记日志,不展开验、不下结论** —— 展开就滑向 D-4 的并发实例语义。
+2. **类 B 的 dup-owner warning 是缺口画像的正面证据,非容忍的杂音** —— 与 groupC 把它记为
+   「预期 duplicate-call 家族」自洽。它证明库把同 id 复用当 API 误用提示处理,正是 D-4 指纹。
+3. **`bridge.ts` 死代码(确认,G 组不动)** —— adapter 草稿期的
+   `page-scope-uniapp/bridge.ts`(`makeRouteSignature` / `createAdapterInitGuard`)经
+   `index.ts` re-export,但 adapter `lifecycle.ts` **不 import、不引用**(Step 5 已记「草稿期
+   bridge.ts 在新 adapter 中不再被引用」)。G 组 grep 复核确认为死代码 —— **记为待办,留 A–I
+   全跑完、库/adapter 收尾时统一处理,G 组不动**。
+4. **库 `package.json` version 待对齐(确认,G 组不动)** —— 库 `package.json` 标
+   `version: 0.1.1`,与封版 git tag `v0.2.0-alpha.1` + CHANGELOG `[0.2.0-alpha.1]` 不一致
+   (已在 F 组附带说明 2 记录)。**记为待办,留 A–I 全跑完、库收尾时统一对齐,G 组不动**。
 
 ### H. 页面跳转场景
 
@@ -596,6 +711,8 @@ _待 A–I 九组全部跑完后填写。三选一_:
 - context 通道(`options.context` + `$getContext()`,惰性解析 T/Ref/getter),收口 D-1:**已落地** at `9544e31`
 - created 态 `$enter` 无守卫(onShow 早于 onLoad 时静默放行):**封版后加固候选**(见发现 3)
 - disposed 后写 state 守卫覆盖不完整(reactive 容器无写守卫):**封版后加固候选**(见发现 4)
+- 共享 scope 连带销毁 + enter 撞 disposed 静默(销毁任一实例使共享 scope 对所有持有者都死):
+  **归 D-4 范畴,deferred**(见发现 5)
 - 其余条目待后续 Step 补充
 
 ### 发现 2: adapter 重复调用会重复注册 uni 生命周期钩子(C 组 mock 层观测,2026-05-29)
@@ -651,6 +768,31 @@ state key(及 `$patch`)。直接挂载的 reactive 容器(`$source` / `$loading`
 架构性改动,Step 5 封版边界外,留决策。这是 D 组同类处置:库无全覆盖守卫 = 如实记
 limitation 的理由,不是改库的理由。正式 `miniapp/` 阶段若出现「disposed 后异步回写容器字段
 且需拦截」的真实场景再回看。依据:E 组回读 + mock 1b 断言 #11–16。
+
+### 发现 5: 共享 scope 连带销毁 + enter 撞 disposed 静默(singleton 模型下销毁任一实例使共享 scope 对所有持有者都死,G 组真机独有,2026-06-02)
+
+**触发条件**:singleton 模型下,同 id 多实例(类 B 并发:同页同 id 二次 push)复用同一
+scope。**销毁任一实例即销毁共享 scope**,其余持有者再 `$enter` 撞 disposed 守卫**静默冻结**
+(无 warn、无补偿)。G-真机3 实测:第二实例(与第一实例 `scopeRef=SAME` 共享 scope)
+`navigateBack` 销毁共享 scope;回到第一实例时其 `onShow` 触发、adapter 调 `$enter()`,但
+scope 已 disposed → `runEnter` 守卫(`if (scope.$disposed || _entered) return`)静默放不进
+(日志 `[A] onShow active=false disposed=true setupId=...` 坐实),interval 不重建,`counter`
+(interval 驱动)冻死。
+
+**为何 mock 未覆盖**:mock 只测了「并发不销毁」的类 B(两实例压栈、不触发 unload),**未覆盖
+「销毁其中一实例对共享 scope 另一持有者的影响」** —— 这是真机独有发现。
+
+**为何 v0.1 不构成实际风险**:此现象只在「同页同 id 多实例并发」(类 B)下发生,正是 D-4
+要解决的并发多实例场景。v0.1 spike 阶段只测单页面单实例,标准单实例路径下页面销毁即整页
+退出、不存在「另一持有者还活着」的情形,故现状安全。
+
+**处置**:**现阶段不改**。这正是 **D-4(keyed instance / 并发多实例)要解决的核心** —— 每个
+routeSignature 持有独立 scope,销毁互不影响。给共享 scope 加「引用计数 / keyed 隔离」属动
+registry 契约 + 状态机的架构性改动,Step 5 封版边界外,**归 D-4 范畴,deferred**。与「created
+态 `$enter` 无守卫」(发现 3)、「disposed 后写 state 守卫不全」(发现 4)同属**「库
+enter/disposed 守卫遇异常态静默处理」**这一族,正式 `miniapp/` 实现 D-4 时统一回看。
+**这是 singleton 模型下「销毁任一实例 = 共享 scope 对两实例都死」的真机演示,正是 SPEC §6.5
+要 keyed instance 的理由。记 limitation,不改。** 详见 G 节「Limitation」点 3。
 
 ### 发现 1: pnpm link 场景下双 Vue 实例风险
 
