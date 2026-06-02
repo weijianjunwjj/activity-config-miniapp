@@ -1,0 +1,49 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Activity {
+  id           String        @id @default(cuid())
+  title        String
+  subtitle     String?
+  coverImage   String?
+  status       String        @default("draft") // 'draft' | 'online' | 'offline'
+  buttonText   String
+  fieldsJson   String                          // 当前 schema 的 JSON 字符串（原序保留）
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  applications Application[]
+
+  @@map("activities")
+}
+
+model Application {
+  id                 String   @id @default(cuid())
+  activityId         String
+  mockUserId         String
+  formDataJson       String   // 仅 schema 内字段（pickSchemaFields 过滤后，phone 已 trim）
+  fieldsSnapshotJson String   // 提交时 activity.fieldsJson 的逐字快照（渲染用）
+  schemaHash         String   // computeSchemaHash 结果，16 hex（分组用）
+  createdAt          DateTime @default(now())
+  activity           Activity @relation(fields: [activityId], references: [id])
+
+  @@index([activityId])
+  @@map("applications")
+}
+
+model TrackEvent {
+  id          String   @id @default(cuid())
+  activityId  String
+  mockUserId  String
+  eventType   String   // 'view' | 'click_apply' | 'submit_success' | 'submit_failed'
+  payloadJson String?  // 失败事件含 reason
+  createdAt   DateTime @default(now())
+
+  @@index([activityId, eventType, mockUserId]) // 漏斗 COUNT DISTINCT mockUserId 优化（非唯一约束，§4.2）
+  @@map("track_events")
+}

@@ -7,3 +7,10 @@ dist/
 .vscode/
 .idea/
 .claude/
+
+# server (Step 1)
+server/.env
+server/node_modules
+server/dev.db
+server/prisma/dev.db
+server/prisma/dev.db-journal
