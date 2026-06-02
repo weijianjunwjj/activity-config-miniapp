@@ -737,17 +737,86 @@ iOS 17.2.1、微信 8.0.73。
 
 ### I. 请求中断与重复提交
 
-- [ ] `onPageHide` 时正在进行的请求不会产生脏回写
-- [ ] `onUnload` 后异步请求返回不会修改已销毁 scope
-- [ ] submit 请求中重复点击不会产生重复报名(前端 disabled 验证)
+- [x] **`onPageHide` 时正在进行的请求不会产生脏回写** —— ✅ **引用 E 组 + 真机补观察**。
+  E 组 E1(进 apply 点 simulateAsyncWrite → navigateBack → 裸异步回调回来 counter 未污染、
+  不崩)已大幅覆盖。`onPageHide`(leave 暂停,**非销毁**)比 `onUnload` 更轻:leave 后 scope
+  未 disposed、回写**本就该正常落**(不是脏回写),真正要防脏的是 destroy 后回写(E1 已验)。
+  真机补观察见 I-真机2。
+- [x] **`onUnload` 后异步请求返回不会修改已销毁 scope** —— ✅ **纯引用 E 组,不重跑**。
+  E 组 E1 已直接覆盖(destroy 后裸异步回调回来、counter 写不进 / 不崩,`$disposed` 守卫
+  mock 1a + `effectScope.stop()` 兜底 mock 1b 双重坐实,见 E 节)。
+- [x] **submit 请求中重复点击不会产生重复报名(前端 disabled 验证)** —— ✅ **I 组唯一真机
+  新验**,结论见下。**只验前端 disabled(SPEC §5.3 + §20-11 v0.1 明确边界),不做 / 不验
+  服务端幂等 `clientSubmitId` / 唯一约束** —— 这是 v0.1 明确边界,非遗漏。
+
+**结论:Pass(无 Level 1 / Level 2 fallback)。** 三项全 ✅:①② 引用 E 组既有结论(① 加真机
+补观察、② 纯引用),③ submit 重复点击前端 disabled 真机新验。本组无库改动、无 adapter 改动、
+无新库改进点(中断 / 销毁回写复用 E 组已验路径,disabled 是前端职责非库职责)。
+
+**I③ 真机段(已完成 2026-06-02):Pass。** 探针:apply 页 submit 按钮 `:disabled="submitting"`
++ handler `submitting` 守卫(进行中 return)+ 1.5s 假异步翻转 submitting,`[I]` 日志记
+fired/ignored/done(展示层探针,不进正式 `miniapp/`)。`pnpm build:mp-weixin` 通过。环境前提
+与 A–H 一致:`LazyCodeLoading: false`、基础库 3.16.1、iOS 17.2.1、微信 8.0.73。
+
+- **I-真机1 重复点击 disabled(③ 主验)**:apply 页快速连点 submit 3–4 下。日志**仅**
+  `[I] submit fired, submitting→true` **一条** + 1.5s 后 `[I] submit done, submitting→false`
+  **一条** —— **无第二条 fired、无 submit ignored**。说明 `:disabled="submitting"` 置灰后,
+  二次点击在**原生按钮层**就被拦,根本未穿透到 handler(JS 的 `submitting` 守卫是双保险,
+  本场景未轮到触发,故 ignored 未打 —— 符合预期,非异常)。submitting 显示行 false→true→false
+  翻转。**坐实「disabled 期间重复点击不触发第二次提交」。**
+- **I-真机2 onPageHide 中断观察(① 补观察)**:点 submit(submitting=true、假异步进行中)→
+  立刻切微信到后台 → page `onHide → [adapter] $leave → [apply.scope] leave() fired` →
+  `[A] onHide $status.active=false $disposed=false`(**leave 非销毁,disposed 保持 false**)
+  → 切回 `onShow → $enter → starting setInterval(1s)` → `active=true`。假异步回来后
+  `[I] submit done, submitting→false` **正常归位、不崩**;counter 切回后续增(enter 重建
+  interval,D2 已验语义)。**leave 非销毁、回写正常落,符合预期。**
+
+**附带说明(记录备查)**:
+
+1. **`:disabled` 前置拦截 vs JS 守卫双保险** —— 真机 `[I] submit ignored` 未打,因
+   `:disabled="submitting"` 在原生按钮层即拦下二次点击,JS handler 的 `if (submitting)
+   return` 守卫作为双保险未轮到触发。两道防线都在,disabled 是主路径。
+2. **App 级 vs page 级 onHide/onShow** —— I-真机2 可见 App 级 `onHide`/`onShow` 先于 page 级
+   (A 组附带发现 1 已记的两套独立事件);adapter 只监听 page 级,行为一致,记录排除。
+3. **I 组无新增「库可改进点」** —— 中断 / 销毁回写复用 E 组已验路径,前端 disabled 是页面层
+   职责(SPEC §5.3),非库职责,无新机制、无新缺口。
 
 ## 最终结论
 
-_待 A–I 九组全部跑完后填写。三选一_:
+**Pass:库可直接接入正式 `miniapp/` 工程。**
 
-- **Pass**:库可直接接入正式 `miniapp/` 工程
-- **Level 1 Fallback**:库可用但适配不充分,只覆盖跑通的能力子集
-- **Level 2 Fallback**:库在小程序端不可用,apply 页手写微缩 composable
+A–I 九组全部跑完,逐组结论:
+
+| 组 | 结论 | 性质 |
+|---|---|---|
+| A. 编译与加载 | ✅ Pass | mock + 真机三场景 |
+| B. 响应式核心 | ✅ Pass | 真机生产构建三场景 |
+| C. Owner 模型与依赖注入 | ✅ Pass | mock 13/13 + 真机 |
+| D. 生命周期映射(最关键) | ✅ Pass | mock 28/28 + 真机三场景(1 项 ⚠️ limitation:onShow 早于 onLoad 不排队) |
+| E. 异步与销毁 | ✅ Pass | mock 31/31 + 真机 |
+| F. 浏览器 API 守卫 | ✅ Pass | src/dist 双核对回读 + 真机 Error tab 无报错 |
+| G. Scope ID 冲突 | ✅ Pass | mock 26/26 + 真机(类 B 并发缺口 = D-4 deferred,如实记 limitation) |
+| H. 页面跳转场景 | ✅ Pass | ①② 引用 A/G,③ redirectTo/reLaunch 真机新验 |
+| I. 请求中断与重复提交 | ✅ Pass | ①② 引用 E,③ submit disabled 真机新验 |
+
+**判定依据**:核心生命周期四钩子映射(`onLoad→$init` / `onShow→$enter` / `onHide→$leave` /
+`onUnload→$destroy`)在真机微信小程序端端到端成立;响应式核心、owner/DI、异步销毁安全、
+浏览器 API 守卫全部真机闭环;库 v0.2-alpha 改造(公共生命周期 API + manual 模式 + 状态机幂等
++ context 通道)+ Step 5 adapter 接入 = 库可直接接入正式 `miniapp/`,**无需 Level 1/2 fallback**。
+
+**带入正式工程的已知 limitation(均 deferred,非阻塞,真机不触发或属 v0.1 明确边界)**:
+
+1. **D-4(SPEC §6.5 同 id 不同 routeSignature 销毁重建 / keyed instance / 并发多实例)** ——
+   全程 deferred,adapter 以 TODO 注释标记。G 组类 B 坐实库当前以单 owner 模型 + 反模式提示
+   覆盖同 id 复用,routeSignature 级冲突的销毁重建留正式工程实现。spike 阶段只测单页面单实例。
+2. **created 态 `$enter` 无守卫**(onShow 早于 onLoad 静默放行,D 组发现 3)—— 标准 uni-app
+   生命周期不发生此逆序,现状安全,留非标准启动路径时回看。
+3. **disposed 后写 reactive 容器无守卫**(E 组发现 4)、**共享 scope 连带销毁 + enter 撞
+   disposed 静默**(G 组发现 5)—— 均归「库 enter/disposed 守卫遇异常态静默处理」族,
+   `effectScope.stop()` 断订阅兜底保证不崩,留正式工程实现 D-4 时统一回看。
+
+**收尾待办(库收尾时统一处理,A–I 阶段不动)**:`bridge.ts` 死代码、库 `package.json` version
+与封版 tag `v0.2.0-alpha.1` 对齐(见 G 节附带说明 3/4)。
 
 ## 库可改进点
 
