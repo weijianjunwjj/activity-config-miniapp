@@ -18,6 +18,12 @@
     <button class="btn" @tap="triggerReject">simulateAsyncReject (1.5s, reject)</button>
     <button class="btn" @tap="goBack">navigateBack</button>
 
+    <!-- G 组真机探针:同页二次 push —— navigateTo apply?activityId=xyz,从本 apply 实例(abc)
+         再压一个同页同 id 不同 query 的 apply 实例(xyz),制造类 B 并发画像。
+         预期:第二实例 setup 二次跑(新 setupId 日志)、命中 registry-active 复用 owner1 的 scope,
+         故第二实例页面显示的 activityId 仍为 abc(stale,非 xyz)。 -->
+    <button class="btn gpush" @tap="goPushSamePage">G:同页二次 push → apply?activityId=xyz</button>
+
     <!-- reject 探针提示:点 reject 按钮后控制台会有一条 Uncaught (in promise) Error: x,是探针故意 reject,预期内非 bug。 -->
     <text class="row note">注:点 reject 按钮后控制台报 "Uncaught Error: x" 为探针故意 reject,预期内,非 bug。</text>
 
@@ -54,6 +60,14 @@ function triggerReject() {
 function goBack() {
   uni.navigateBack()
 }
+
+// G 组真机探针:同页二次 push。从当前 apply 实例(通常 activityId=abc)再 navigateTo 一个
+// 同页同 id 不同 query 的 apply(activityId=xyz),不销毁当前实例(留栈,走 onHide)。
+// 用于真机制造 mock 里 triggers 手工造的「两实例压栈」链路;只读展示层探针,不进正式 miniapp。
+function goPushSamePage() {
+  console.log('[G] navigateTo apply?activityId=xyz (同页二次 push,制造类 B 并发)')
+  uni.navigateTo({ url: '/pages/apply/apply?activityId=xyz' })
+}
 </script>
 
 <style>
@@ -82,5 +96,8 @@ function goBack() {
 }
 .btn {
   margin-top: 30rpx;
+}
+.gpush {
+  background-color: #e6f0ff;
 }
 </style>

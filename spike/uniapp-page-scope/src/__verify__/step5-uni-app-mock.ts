@@ -49,3 +49,15 @@ export const triggers = {
     unloadHooks.length = 0
   },
 }
+
+// groupG 类 B 并发场景需要：两个 page 实例各自注册 onLoad 到共享的 loadHooks,但要能
+// 只触发「某个实例」注册的那一条 onLoad（真机里每个 page 实例的生命周期是各自独立的,
+// 共享模块级 mock 会把两实例的 onLoad 混在一个数组里）。故暴露只读快照,让 groupG 按
+// 注册边界切片、精确触发某一实例的 onLoad —— 忠实模拟「实例 2 的 onLoad 携新 query 触发」。
+// 纯增量导出,不改既有 triggers/onXxx 行为,其余组不受影响。
+export const hooks = {
+  loadHooks,
+  showHooks,
+  hideHooks,
+  unloadHooks,
+}

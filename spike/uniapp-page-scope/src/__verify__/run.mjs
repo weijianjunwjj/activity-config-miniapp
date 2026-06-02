@@ -20,16 +20,18 @@ const entry = process.argv[2] || 'src/__verify__/step2-lifecycle-mode.ts'
 const outName = path.basename(entry).replace(/\.ts$/, '.mjs')
 const outfile = path.resolve('dist/__verify__/' + outName)
 
-// step5 / groupC / groupD / groupE 验证经 adapter,需要把 @dcloudio/uni-app 的生命周期 hook
+// step5 / groupC / groupD / groupE / groupG 验证经 adapter,需要把 @dcloudio/uni-app 的生命周期 hook
 // 替换为可手动触发的 mock —— 真实 hook 依赖运行中的小程序页面栈,在 node/happy-dom 下无法触发。
-// groupC/groupD/groupE 复用 step5 的同一份 mock(triggers.* 驱动 onLoad/onShow/onHide/onUnload)。
+// groupC/groupD/groupE/groupG 复用 step5 的同一份 mock(triggers.* 驱动 onLoad/onShow/onHide/onUnload)。
 // groupE 的 1a 子场景经 adapter 跑探针,其余子场景用 definePageScope 直驱,但仍需该 alias 兜底。
+// groupG 类 B 用 hooks.* 切片精确触发某一 page 实例的 onLoad(共享 mock 的并发隔离)。
 const alias = { vue: vueDir }
 if (
   entry.includes('step5') ||
   entry.includes('groupC') ||
   entry.includes('groupD') ||
-  entry.includes('groupE')
+  entry.includes('groupE') ||
+  entry.includes('groupG')
 ) {
   alias['@dcloudio/uni-app'] = path.resolve('src/__verify__/step5-uni-app-mock.ts')
 }
