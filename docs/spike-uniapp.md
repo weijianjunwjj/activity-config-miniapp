@@ -681,9 +681,59 @@ iOS 17.2.1、微信 8.0.73。
 
 ### H. 页面跳转场景
 
-- [ ] `navigateTo` 进入 apply 页时生命周期顺序符合预期
-- [ ] `navigateBack` 离开 apply 页时触发 `onUnload`
-- [ ] `redirectTo` / `reLaunch` 场景下 `onHide` / `onUnload` 行为已知
+- [x] **`navigateTo` 进入 apply 页时生命周期顺序符合预期** —— ✅ **引用既有结论,不重跑**。
+  A 组 A1(首次 `navigateTo ?activityId=abc`:`onLoad→init→onShow→enter`,见 A 节
+  「三场景关键日志摘要」)+ G-真机1(`navigateTo ?xyz` 起第二实例完整序列,见 G 节阶段二)
+  已完整覆盖。
+- [x] **`navigateBack` 离开 apply 页时触发 `onUnload`** —— ✅ **引用既有结论,不重跑**。
+  A 组 A3(`navigateBack` 未触发 `onHide`、`onUnload` 直接触发、裸销毁补 leave)+ D 组 D3
+  + G-真机3(`navigateBack→onUnload→$destroy→$disposed=true`)已完整覆盖。
+- [x] **`redirectTo` / `reLaunch` 场景下 `onHide` / `onUnload` 行为已知** —— ✅ **H 组唯一真机
+  新验**,结论见下真机段。
+
+**结论:Pass(无 Level 1 / Level 2 fallback)。** 三项全 ✅:①② 引用 A/G 既有结论(不重跑),
+③ redirectTo/reLaunch 关闭语义真机新验。redirectTo/reLaunch 旧页销毁走的是 A3/G-真机3 已验的
+**同一条 destroy 链**(`$destroy→leave→stop→disposed→self-evict`),无新机制、无新缺口。
+
+**H③ 真机段(已完成 2026-06-02):Pass。** 探针:index 页 `redirectTo apply?activityId=rdr` /
+`reLaunch apply?activityId=rel` 两按钮(`rdr`/`rel` 区分来源,展示层探针,不进正式 `miniapp/`,
+带 `[H]` 日志);apply 页现有探针复用。`pnpm build:mp-weixin` 通过。环境前提与 A–G 一致:
+`LazyCodeLoading: false`、基础库 3.16.1、iOS 17.2.1、微信 8.0.73。
+
+- **H-真机1 redirectTo**:index 页 `redirectTo apply?activityId=rdr` → apply 正常进入。
+  日志:`[H] redirectTo` → `[B] setup fired setupId=k38csj` `scopeRef=NEW` →
+  `[adapter] onLoad query={activityId:"rdr"}` → `[apply.scope] init() via context rdr` →
+  `onShow → $enter → starting setInterval(1s)` → `[A] onShow $status.active=true
+  $disposed=false`。页面显示 `activityId: rdr` / `routeSignature: activityId=rdr`、counter
+  自增。**新页进入序列真机坐实、全新 scope、不崩。** redirectTo 替换的 **index 页无
+  page-scope、无 `[A]/[adapter]` 探针**,其 `onUnload` 无 scope 日志可观测 —— 按 uni-app /
+  微信官方「redirectTo 销毁当前页」语义记(**诚实标注:此段「源页销毁」证据来自官方语义而非
+  index 探针**,index 页本就不持 scope,无从用探针佐证)。
+- **H-真机2 reLaunch**:apply(rdr) 点 `reLaunch apply?activityId=rel`(清空整栈重启)→ 新
+  apply 正常。日志:`[H] reLaunch` → `setupId=9zap2p` `scopeRef=NEW` →
+  `onLoad query={activityId:"rel"}` → `init() via context rel` → `onShow → $enter` →
+  `[A] onShow active=true disposed=false`。页面显示 `activityId: rel`、counter 24。
+  **旧页销毁的真机佐证(H③ 核心证据,以 scope identity 反推)**:新实例 `scopeRef=NEW` 而非
+  G 组同页 push 的 `SAME`,且两个 probe 注入到的 `c-scope-1` 为全新 `disposed=false` 实例。
+  新实例(同 scope id `apply`)拿到 NEW **等价于「registry 中旧 apply 的 scope 已不在」** ——
+  而 scope 从 registry 消失**只经 `$destroy` 链尾 self-evict**(`$destroy → disposed →
+  `cached===scope` 守卫 → `registry.delete(id)`,G 组回读核实第 5 条 + index.js:516-520)。
+  故 **reLaunch 清栈时旧 apply 必经 `onUnload → $destroy`**,否则新实例会命中残留 active 的
+  旧 scope 打 `SAME`(如 G 组类 B)。与 A3 / G-真机3 已验的 destroy 链路**一致,非新机制** ——
+  reLaunch 只是同一条 destroy 链在「清栈」触发点的复用。
+- **H-真机3 redirectTo 后 navigateBack(反向坐实,记为预期行为非失败)**:H-真机1 进 apply(rdr)
+  后点 navigateBack → 红色报错 `(in promise) MiniProgramError {"errMsg":"navigateBack:fail
+  cannot navigate back at first page."}`。**预期行为**:redirectTo 替换了 index(不留栈),
+  apply 成栈底唯一页、无页可回 → uni 运行时正常报 fail。这**反向印证 redirectTo「替换当前页、
+  不留栈」语义**(若留栈则能回 index、不会报 first page)。与 scope / adapter 无关,不调任何
+  码 —— 记为「redirectTo 不留栈语义的反向坐实」。
+
+**附带说明(记录备查)**:
+
+1. **H 组无新增「库可改进点」** —— redirectTo/reLaunch 旧页销毁走的是 A3 / G-真机3 已验的
+   **同一条 destroy 链**,无新机制、无新缺口。
+2. **bridge.ts 死代码 + package.json version** 已在 G 节附带说明 3/4 各记一笔待办,H 组不
+   重复(指针引 G 节即可)。
 
 ### I. 请求中断与重复提交
 
