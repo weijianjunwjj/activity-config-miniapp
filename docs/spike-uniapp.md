@@ -818,6 +818,24 @@ A–I 九组全部跑完,逐组结论:
 **收尾待办(库收尾时统一处理,A–I 阶段不动)**:`bridge.ts` 死代码、库 `package.json` version
 与封版 tag `v0.2.0-alpha.1` 对齐(见 G 节附带说明 3/4)。
 
+## 正式 miniapp 接入记录(Step 5.4)
+
+apply 页已按本 spike 结论全量接入,形态与 spike 验过的一致,最小修正记录如下:
+
+- **adapter 形态**:`miniapp/src/page-scope-uniapp/`(`index.ts` + `lifecycle.ts`)采用 spike
+  Step 5 验过的 **`lifecycle: 'manual'` + `context: () => pageQuery.value` + 手动驱动
+  `$init/$enter/$leave/$destroy`**。scope 定义内联在 adapter,init 内用 `this.$getContext()`
+  读 onLoad 注入的 query(收口 D-1)。**不实现 SPEC §6.4 早期假设的 `$initWithRoute` /
+  initState 排队**——spike D-1 已验库无 `$initWithRoute` API,该旧假设作废,以本接入形态为准。
+- **bridge.ts**:死代码,不迁入正式工程;`index.ts` 不 re-export 它。
+- **D-4(SPEC §6.5 同 id 不同 routeSignature 销毁重建)**:仍 deferred,adapter 以 TODO
+  注释标记,5.4 不实现(单页面单实例路径内)。
+- **接入链路**:`npm link vue-page-scope`(symlink → `D:/VSCode/vue-page-scope`,与 spike
+  同一份源码)+ `miniapp/vite.config.ts` 配 `resolve.dedupe: ['vue']`(兜双 Vue 实例,
+  发现 1)。`build:mp-weixin` 通过,库已 bundle 进 `dist` `common/vendor.js`。
+- **enter 不打 `track('view')`**:view 是 index 页职责(5.1 已打),apply 再打会让漏斗
+  viewUV 双计;§6.3 示例那行按 §8.2 职责归属砍掉。
+
 ## 库可改进点
 
 汇总 spike 期间发现的 vue-page-scope 库自身可改进项。每条已落地的改进同步记录
