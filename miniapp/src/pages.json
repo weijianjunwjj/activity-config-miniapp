@@ -5,6 +5,12 @@
 			"style": {
 				"navigationBarTitleText": "活动详情"
 			}
+		},
+		{
+			"path": "pages/form-demo/form-demo",
+			"style": {
+				"navigationBarTitleText": "DynamicForm Demo"
+			}
 		}
 	],
 	"globalStyle": {
