@@ -22,6 +22,7 @@
 <script setup lang="ts">
 import { onLoad } from '@dcloudio/uni-app'
 import { useIndex } from '../../composables/useIndex'
+import { track } from '../../utils/track'
 
 const { phase, activity, message, load } = useIndex()
 
@@ -29,9 +30,13 @@ onLoad((query) => {
   void load(query?.activityId as string | undefined)
 })
 
-// 5.1 不跳转、不打 click_apply（留 5.3）。按钮先占位。
+// click_apply 是 index 职责（§8.2）。track 是 fire-and-forget（5.1 封装内部已吞失败），
+// 埋点不阻塞、不挡跳转。
 function onApply(): void {
-  // TODO(5.3): 打 click_apply 埋点 + navigateTo apply 页
+  const id = activity.value?.id
+  if (!id) return
+  track('click_apply', { activityId: id })
+  void uni.navigateTo({ url: `/pages/apply/apply?activityId=${id}` })
 }
 </script>
 
