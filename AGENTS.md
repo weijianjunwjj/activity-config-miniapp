@@ -28,4 +28,4 @@
 在同一 commit 内同步更新 `docs/decisions.md`。不允许先实现后补文档。
 
 ## 先读
-SPEC.md、docs/handoff.md、docs/spike-uniapp.md、docs/decisions.md
+SPEC.md、docs/handoff.md、docs/spike-uniapp.md、docs/decisions.md、docs/ai-collab-rules.md（8 条项目红线，可 `npm run lint:arch` 自检）

@@ -9,6 +9,8 @@
 任何带决策性质的实现，必须在同一 commit 内同步更新 `docs/decisions.md`。
 不允许"先实现，后补文档"。
 
+施工前另读 `docs/ai-collab-rules.md`（8 条项目红线）；可跑 `npm run lint:arch` 自检。
+
 遇到 SPEC 中没有明确规定的灰色地带，停下来询问用户，不要自行决定。
 
 ## 接力与边界(v0.2-alpha 封版后)
