@@ -34,3 +34,7 @@
 ## 决策原文 (SPEC §10.1) — Step 3
 
 - **offline apply 拒收 + reason 分两层** — 是什么：offline 活动 public GET 仍返数据供 C 端展示"已结束"，但 apply 提交被拒回 400 `activity_offline`；reason 分两层——字段校验层（`missing_required`/`invalid_type`/`invalid_option`）与状态准入层（`activity_offline`），apply 400 body 带 reason，track `submit_failed` 400 body 故意不带 reason。为什么："查看一个已结束活动"和"向它报名"是两个不同业务动作，准入边界不同；两层 reason 隔离是为保护 Step 9 漏斗 `failureReasons` 分组源不被状态准入码与动态文案污染。牺牲了：apply 与 track 两条链路对 400 reason 的处理不对称（一带一不带），调用方需各自记住，换取漏斗分组干净。
+
+## 决策原文 (SPEC §10.1) — 护栏门禁
+
+- **护栏停在检测层（半门禁）** — 是什么：AI 护栏只落检测层（`arch-lint` 可跑、能抓违规、违规 exit 1），未落强制层（无 git hook、无 CI 自动触发）；触发靠 CC 工作流规程（见 `ai-collab-rules.md`）+ 人工，非机械拦截。为什么：强制层（husky 本地 hook / GitHub Actions）要么新增依赖、要么从零搭 CI 基建，属架构性决策点，按项目硬约束须停下交用户定，不在护栏 MVP 范围内；且本项目提交结构（用户拍板 + CC 主施工 + Codex 二审）下"改完跑 lint"已可由工作流规程覆盖，强制层边际收益偏低。牺牲了：lint 不会在 commit/push 时自动拦截，违规可被绕过——现状只要不跑 lint 即可绕，即便日后加 pre-commit hook 也能用 `--no-verify` 跳过；换取零新增依赖、不改工程结构、不踩架构决策红线，升全门禁路径（pre-commit 快反馈 / CI 主干强制）留作独立决策、与护栏 MVP 解耦。
