@@ -52,3 +52,11 @@
 
 - 本地可跑：`npm run lint:arch`（根 `package.json` 提供脚本）。
 - **现状是半门禁**：无 git hook、未接 CI，靠人工/约定在提交前跑。CI 接入待定。
+
+## arch-lint 工作流规程（何时跑 / 红了怎么办）
+
+- 凡改动 `server/src/` 或 `miniapp/src/`，施工完成后**必须**跑 `npm run lint:arch`，并贴出结果。
+- **红了（exit 1）**：停下，不 commit，报告违规，修完再跑。
+- **绿了（exit 0）**：方可进入提交流程。
+- 定位：这是把检测层接入 CC 施工规程的**约束**，不是 git hook / CI 级机械强制——
+  触发靠规程 + 人工，违规理论上仍可绕过。为何停在此层级见 `docs/decisions.md` 对应「半门禁」决策条。
