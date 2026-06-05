@@ -60,3 +60,10 @@
 - **绿了（exit 0）**：方可进入提交流程。
 - 定位：这是把检测层接入 CC 施工规程的**约束**，不是 git hook / CI 级机械强制——
   触发靠规程 + 人工，违规理论上仍可绕过。为何停在此层级见 `docs/decisions.md` 对应「半门禁」决策条。
+
+## 提交规约（commit message）
+
+- **语言统一中文**：今后所有 commit message 一律中文（与仓库既有中文 conventional 风格一致）。
+- **格式沿用 conventional 前缀**：`feat` / `fix` / `chore` / `docs` / `test` 等，带 scope，如 `feat(server):`、`docs(spike):`。
+- **指令给英文也转中文**：即便上游指令给出英文 message 字面量，CC 也应转写为等义的中文 conventional message，不照搬英文。message 语言以本规约为准，不以单次指令的字面给法为准。
+- 不要求改写既往 commit；既往中英混杂作为历史保留，本规约只约束今后。
