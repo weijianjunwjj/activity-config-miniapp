@@ -1,1 +1,156 @@
 # Activity Config Miniapp
+
+> 一个面向运营活动的 **schema-driven（配置驱动）** 活动页系统。重点不在堆功能，而在验证：
+> 活动字段配置、服务端校验、小程序渲染、reason 追踪、schemaHash 稳定性与 AI 协作约束，
+> 如何**形成一条可治理的链路**。
+
+本 README 以中文为主，保留必要英文技术词并附中文解释，目标是让中文读者快速看懂项目价值。
+
+---
+
+## 1. 一句话定位
+
+Activity Config Miniapp 是一个面向运营活动的 schema-driven 配置系统，重点验证活动字段配置、服务端校验、小程序渲染、reason 追踪、schemaHash 稳定性与 AI 协作约束如何形成一条可治理链路。
+
+## 2. 解决什么问题
+
+活动页是典型的「高频变化、低代码复杂度、强运营驱动」场景：运营今天加一个字段、明天改一个选项。
+如果每次都改代码，前端就被运营节奏拖死。
+
+配置驱动的本质，是把"变化的部分"从代码里抽到 **schema（数据契约）** 里——运营自助配置，前端只维护渲染引擎。
+这套系统要回答的真问题是：**当 schema 频繁变化时，如何保证数据语义不漂移、历史数据可解释、统计口径稳定、协作不失控。**
+
+## 3. 当前实现状态
+
+| 模块 | 状态 | 说明 |
+|---|---|---|
+| `server/`（NestJS） | ✅ 主链路已落地 | 活动 schema、字段校验、reason、schemaHash、apply / track 接口，核心测试已覆盖 |
+| `miniapp/`（uni-app） | ✅ 动态渲染已落地 | DynamicForm 按字段 type 分发到各 renderer，apply 报名链路打通 |
+| `spike/`（vue-page-scope） | ✅ Spike 验证中 | 自研页面级状态容器在 Vue3 / uni-app 双运行时的适用性验证 |
+| `admin/`（运营后台） | ⏳ **已设计未实现** | SPEC §4.1 / §6.2 / §8.1 已完整规划（列表 / 编辑 / 报名记录 / 漏斗四页），但仓库内**尚无 `admin/` 目录** |
+| 云部署 | ⏳ **后置** | 见第 13 节，本阶段不做 |
+
+## 4. 工程结构（重要：不是 monorepo）
+
+```
+activity-config-miniapp/
+├── package.json        ← 极简轻根包，仅承载 arch-lint 脚本，不声明 workspaces、不加 deps
+├── server/             ← 独立 npm 包（NestJS + Prisma）
+├── miniapp/            ← 独立 npm 包（uni-app + Vite）
+├── spike/              ← vue-page-scope 验证目录
+├── .claude/skills/     ← 项目级 AI Skill（提交到 GitHub，面试官可见）
+├── scripts/arch-lint.mjs
+├── docs/               ← schema 契约、决策日志、协作红线
+├── SPEC.md             ← 唯一规格信源
+├── CLAUDE.md / AGENTS.md
+```
+
+- **root package 是极简轻根包**，不是 pnpm monorepo。它只承载项目级工具脚本（arch-lint），不声明 workspaces、不加任何依赖。
+- `server/` 与 `miniapp/` 是**各自独立的 npm 包**，各自 `package.json`、各自 `node_modules`。
+- **命令一律用 `npm`，不要用 `pnpm`。**
+
+## 5. schema-driven 主链路
+
+```
+后台配置（admin，已设计未实现）
+  → server 落库 + 二次校验（fieldsJson / schemaHash）
+  → 小程序拉取 schema 动态渲染（DynamicForm + renderers）
+  → 用户报名（apply，按 fieldsSnapshotJson 冻结快照）
+  → 数据回流 + 行为埋点（track）
+  → 漏斗统计（funnel，failureReasons 分组）
+```
+
+代码真源是 `server/src/common/activity-schema.types.ts`；契约锚点文档是 [`docs/schema.md`](docs/schema.md)
+（定位为"契约锚点，不是凌驾代码的圣经"）。
+
+## 6. 设计价值：schemaHash / reason / validation / tracking
+
+这几块是项目"数据治理味儿"最浓的部分（详见 [`docs/schema.md`](docs/schema.md)）：
+
+- **schemaHash** — schema 的稳定身份指纹。用 `stableStringify`（canonical 四要素：fields 原序、字段内键字典序、options 原序、省略 undefined）算 sha256 取前 16 位。**禁止裸 `JSON.stringify` 喂 hash**，否则书写顺序不同会产生不同 hash、导致分组聚合失效。报名记录按 schemaHash 分组，schema 变了历史数据也不串味。
+- **reason（低基数稳定枚举）** — 刻意分两层且口径不统一：字段校验层 `missing_required` / `invalid_type` / `invalid_option`，状态准入层 `activity_offline`。`apply 400 body` 带 reason，`track submit_failed` payload 带 reason（喂漏斗分组），但 `track 400 body` **故意不带** reason——避免污染漏斗分组源。这种"不对称是设计而非疏漏"的取舍有完整记录。
+- **validation（服务端二次校验）** — schema 不仅前端用来渲染，server 端会用**当前 schema** 二次校验提交值，校验失败返回对应 reason + fieldKey。
+- **tracking（埋点 / 漏斗）** — view 不在 `enter()` 双计、apply 页不重复打点，护栏强制约束。
+
+## 7. arch-lint 最小护栏
+
+不造 ESLint 宇宙，只做 3 条硬规则（[`scripts/arch-lint.mjs`](scripts/arch-lint.mjs)，纯 Node 无依赖）：
+
+- **P0** — `server/src` 禁止裸 `JSON.stringify` 喂 hash（白名单 `schema-hash.ts`）。
+- **P1-b** — `miniapp/src` 业务层禁直连 `uni.request`（白名单 `request.ts`）。
+- **P1-c** — apply / page-scope 禁打 `track('view')` / `click_apply`。
+
+运行：
+
+```bash
+npm run lint:arch
+```
+
+> 护栏目前停在**检测层**（能跑、能抓违规、违规 exit 1），未上 git hook / CI 强制层——这是刻意的半门禁决策（见 `docs/decisions.md`）。
+
+## 8. server 核心测试覆盖
+
+server 端核心链路已有测试（运行 `cd server; npm test`），覆盖：
+
+- `schema-hash.spec.ts` — schemaHash 稳定性（键序不影响、字段序 / 选项序影响）。
+- `schema-validator.spec.ts` — `missing_required` / `invalid_type` / `invalid_option`。
+- `application.service.spec.ts` — apply 成功 / offline 拒收 / 各 reason 路径。
+- `track.service.spec.ts` — `submit_failed` 带 reason、track 400 不带 reason、view 不双计。
+- `activity.mapper.spec.ts` — 实体映射。
+
+## 9. AI 协作层
+
+本项目把"让 AI 看代码"升级成"让 AI 按军规干活"：
+
+- [`CLAUDE.md`](CLAUDE.md) — Claude Code 专用工作指引 + AI 协作规则（决策权、暂停清单、文档落点）。
+- [`AGENTS.md`](AGENTS.md) — 通用 AI / Codex 协作说明（二审 + 小补丁队角色），与 CLAUDE.md 双向同步。
+- [`.claude/skills/activity-add-field/SKILL.md`](.claude/skills/activity-add-field/SKILL.md) — 第一个 AI Skill：新增活动字段时，约束 AI 按固定流程贯穿 server schema、校验、小程序渲染、测试与文档，不允许绕过 schema、不允许散落硬编码。
+- [`docs/ai-collab-rules.md`](docs/ai-collab-rules.md) — 8 条项目红线。
+
+> Skill 放在 Claude Code 官方项目级目录 `.claude/skills/`，并通过 `.gitignore` 白名单提交到 GitHub（`.claude/` 其余本地配置仍忽略），既是可执行 Skill 也是公开协作资产。
+
+## 10. admin 是「已设计未实现」
+
+需要明确：**admin 运营后台目前没有实现。** 它在 SPEC 中已完整设计（接口、scope、四个页面、施工步骤），
+但仓库内尚无 `admin/` 代码。涉及 admin 的字段影响，目前只在文档 / TODO 钩子中记录。
+
+## 11. 本地启动
+
+```bash
+# server（NestJS）
+cd server
+npm install
+npm run start:dev
+
+# miniapp（uni-app，另开终端）
+cd miniapp
+npm install
+npm run dev:mp-weixin      # 产物用微信开发者工具打开 dist/dev/mp-weixin
+
+# 架构护栏（项目根目录）
+npm run lint:arch
+```
+
+## 12. 测试命令
+
+```bash
+cd server
+npm test            # 跑 server 核心 spec
+```
+
+## 13. 云部署后置
+
+云部署**不是当前主线**，本阶段不做域名、HTTPS、服务器、CI/CD、数据库迁移等工作。
+它属于最后的作品展示层，等核心架构稳定后再做一个轻量在线 demo（或录屏兜底）。
+详见 [`docs/decisions.md`](docs/decisions.md) 「决策 — 云部署后置」。
+
+## 14. 后续路线图
+
+1. 实现 admin 运营后台（列表 / 编辑 / 报名记录 / 漏斗，按 SPEC §8.1）。
+2. 沿 `activity-add-field` 模板沉淀更多 AI Skill。
+3. 视情况把护栏从检测层升到 git hook / CI 强制层（独立决策）。
+4. 主链路稳定后，做轻量云部署 demo 或录屏兜底。
+
+---
+
+> 唯一规格信源是 [`SPEC.md`](SPEC.md)；决策日志是 [`docs/decisions.md`](docs/decisions.md)；契约锚点是 [`docs/schema.md`](docs/schema.md)。

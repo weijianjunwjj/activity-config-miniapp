@@ -6,7 +6,16 @@ dist/
 .DS_Store
 .vscode/
 .idea/
-.claude/
+
+# 默认忽略 .claude 下的本地/临时内容（个人配置、缓存、日志、密钥等）
+.claude/*
+
+# 允许提交项目级 Skills（作为项目级 AI 协作资产，面试官可见）
+!.claude/skills/
+!.claude/skills/**
+
+# 明确禁止提交本地个人设置
+.claude/settings.local.json
 
 # server (Step 1)
 server/.env
