@@ -47,6 +47,16 @@
 
 - **Skills 不铺满，第一优先级只做 `activity-add-field`** — 是什么：AI 协作层的 Skill 采取"单点打透"策略，不追求一次性铺满一堆 Skill。第一个、也是本阶段唯一一个落地的 Skill 是 `activity-add-field`（新增活动配置字段）。为什么：新增一个活动字段最能代表 schema-driven 系统的核心复杂度——一次字段变更必须**贯穿** server schema/types、校验逻辑、小程序 renderer 映射、测试与文档，任何一环漏改都会让契约漂移。把这条链路固化成 Skill，等于把"功能"升级成"功能生产线"，是最能体现 AI 可治理协作的样板。admin 端目前是**已设计未实现**（SPEC §4.1 / §6.2 / §8.1 + Step 6/7/8/10 已规划 admin 列表/编辑/报名/漏斗四页，但仓库内尚无 `admin/` 目录），因此本 Skill 只保留 **admin TODO 钩子**，不创建 admin 页面、不实现 admin form。Skill 放在 Claude Code 官方项目级目录 `.claude/skills/activity-add-field/SKILL.md`，作为项目级 AI 协作资产提交到 GitHub（面试官可见）。`.gitignore` 由整体忽略 `.claude/` 改为白名单：`.claude/*` 默认忽略，仅放开 `.claude/skills/**`，并明确保留忽略 `.claude/settings.local.json` 等本地个人配置，既能提交 Skill 又不泄露本地设置。牺牲了：暂时只有一个 Skill、覆盖面窄，换取这一条链路被完整钉死、可作为后续 Skill 的模板。
 
+## 决策原文 (SPEC §10.1) — Step 9 漏斗聚合接口
+
+- **UV 用 Prisma groupBy 而非 $queryRaw / JS 全量聚合** — 是什么：`countUV` 对每个 eventType 做 `groupBy({ by: ['mockUserId'], where: { activityId, eventType } })`，分组数即去重 UV，去重维度严格只有 mockUserId（§4.2/§20.4）。为什么：groupBy 走 `@@index([activityId, eventType, mockUserId])`（schema 既有索引意图），把去重键以 where + by 显式钉死，比 `$queryRaw` 可移植、比 JS 全量拉行省内存，且天然可 mock 单测。牺牲了：4 个 eventType = 4 次查询（非单条 SQL），demo 量级无虞，高并发再议。
+
+- **funnel 落 track 模块，但路由挂 admin/activities** — 是什么：`FunnelService`/`FunnelController` 放 `src/track/`，controller 用 `@Controller('admin/activities')` + `@Get(':id/funnel')`。为什么：聚合源是 track_events，service 与数据同域；路由属 admin 活动资源族（§4.1），与 ActivityController 同前缀不冲突（`:id` 与 `:id/funnel` 深度不同）。牺牲了：admin 活动子资源（funnel/applications/tracks）按数据域分散在不同模块，而非集中一处。
+
+- **活动不存在 → 404；失败原因按事件计数（非 UV 去重）** — 是什么：getFunnel 先查活动，不存在抛 404（对齐 `getForAdmin`）；`failureReasons` 按 submit_failed 事件行计数分组取 Top5，count 相同按 reason 字典序，且读侧对 payloadJson 做防御性解析（null/非法 JSON/空 reason 跳过）。为什么：admin 接口 not-found 语义需统一；§4.2 失败分布原文是"按 reason 分组 count"（事件计数，UV 去重键只约束四个 UV 数字）；track service 虽已把关写入，漏斗读侧仍设二道防线防脏数据进分组。牺牲了：reason 计数口径（按事件）与 UV 口径（按用户去重）不一致，需在文档/前端明示，避免误读为"失败人数"。
+
+- **转化率不在服务端四舍五入** — 是什么：clickRate/submitRate/failRate 返回原始浮点（分母 `Math.max(_,1)` 防 0 除），不 round。为什么：SPEC §4.2 只定义 0–1 数值未规定精度，格式化是展示层职责，服务端保留全精度更通用。牺牲了：前端须自行格式化百分比，不同消费方可能呈现不同小数位。
+
 ## 决策原文 (SPEC §10.1) — 护栏门禁
 
 - **护栏停在检测层（半门禁）** — 是什么：AI 护栏只落检测层（`arch-lint` 可跑、能抓违规、违规 exit 1），未落强制层（无 git hook、无 CI 自动触发）；触发靠 CC 工作流规程（见 `ai-collab-rules.md`）+ 人工，非机械拦截。为什么：强制层（husky 本地 hook / GitHub Actions）要么新增依赖、要么从零搭 CI 基建，属架构性决策点，按项目硬约束须停下交用户定，不在护栏 MVP 范围内；且本项目提交结构（用户拍板 + CC 主施工 + Codex 二审）下"改完跑 lint"已可由工作流规程覆盖，强制层边际收益偏低。牺牲了：lint 不会在 commit/push 时自动拦截，违规可被绕过——现状只要不跑 lint 即可绕，即便日后加 pre-commit hook 也能用 `--no-verify` 跳过；换取零新增依赖、不改工程结构、不踩架构决策红线，升全门禁路径（pre-commit 快反馈 / CI 主干强制）留作独立决策、与护栏 MVP 解耦。
