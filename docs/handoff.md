@@ -56,9 +56,26 @@
 - 云部署后置：不做域名/HTTPS/CI/CD/DB 迁移（见 decisions「云部署后置」）。
 - vue-page-scope 经本地 link/junction → `D:/VSCode/vue-page-scope`（miniapp + admin 均用，不入 package.json）。
 
-## 下一步候选
-1. **admin 报名记录页（step 8，第二个 scope 页）** —— `useApplicationsScope`，按 fieldsSnapshotJson 渲染、多 schemaHash 分组（SPEC §8.1）；需 server 补 `GET /admin/activities/:id/applications`（§4.1，当前未实现，属契约新增）。
-2. **admin 漏斗页（step 10）** —— `useFunnelScope`，消费已就绪的 funnel 接口；含埋点流水 tab（不新增 scope，§20.7）。
-3. docs/schema.md 补全（step 12）—— 低风险纯文档，可穿插。
+## 下一次开工：Step 8 报名记录页（先评审，后实现）
 
-推荐：开 step 8（注意需先在 server 补 applications 列表接口，属契约新增，可本地实现但建议先确认）。
+> 用户已定方向：**下次先做 Step 8 方案评审，不直接写码**。当前停在 `b39011f`，今日不动 Step 8。
+
+执行顺序（严格两段）：
+1. **先补 server applications 列表接口契约** —— `GET /api/admin/activities/:id/applications`（SPEC §4.1，当前未实现）。
+   - 属**契约新增**，命中暂停清单（改/加公开 API）→ 评审里先把契约定清、确认后再落。
+   - 分页 `limit=50, offset=0`（§5.4）；返回需含每条 `formDataJson` / `fieldsSnapshotJson` / `schemaHash` / `mockUserId` / `createdAt`。
+2. **再做 admin applications scope 页** —— `useApplicationsScope`（第二个 vue-page-scope 接入页，复用 `docs/admin-scope.md` 范式）。
+
+评审重点（三件事）：
+- **fieldsSnapshotJson 渲染**：报名记录**永远按每条自己的 snapshot 渲染**，不查 activity 当前 schema（§3.2 硬约束 / 决策 #1）。
+- **schemaHash 分组**：多 hash 时分组展示。
+- **当前/历史 schema 标记**：标注「当前 schema / 历史 schema #2」（§8.1）——需定义「当前」判定口径（与活动当前 fieldsJson 的 hash 比对）。
+
+边界（本刀不做）：
+- 不碰 funnel（step 10）、不碰 tracks。
+- 不做复杂表格增强（排序/筛选/列宽记忆等）。
+- 沿用既有约束：不新增多余 scope（§6.1）、三端类型同步（§20.13）。
+
+## 其他候选（非下次主线）
+- admin 漏斗页（step 10）：`useFunnelScope` 消费已就绪 funnel 接口 + 流水 tab（不新增 scope，§20.7）。
+- docs/schema.md 补全（step 12）：低风险纯文档，可穿插。
