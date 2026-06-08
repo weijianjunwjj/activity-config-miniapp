@@ -65,6 +65,8 @@
 
 - **vue-page-scope 推迟到首个 scope 页（edit）增量再 npm link** — 是什么：本增量 list 页是普通 composable、不用 page-scope，故 admin/package.json 暂不声明 vue-page-scope；待 edit 页（首个 scope 页）落地时再随它 npm link → `D:/VSCode/vue-page-scope`（沿用 miniapp 做法）。为什么：让依赖与首次实际使用对齐，避免现在挂个未用的 link 依赖徒增 install 不可复现风险。牺牲了：库接入推迟一刀，edit 增量需同时处理 link + scope 接入。
 
+- **vite.config.ts 提前埋 `resolve.dedupe: ['vue']`** — 是什么：脚手架阶段即在 admin vite 配置加 `dedupe: ['vue']`，强制全仓只解析一份 vue。为什么：后续 vue-page-scope 经 npm link（symlink）接入时，库可能解析到自带的 vue 副本，造成双 Vue 实例 → reactivity/inject 跨实例失效；护栏提前就位，edit 增量接 scope 时无需再动配置、也避免到时才踩坑。牺牲了：无（纯防御配置，对当前不依赖 link 的列表页零影响）。
+
 - **Element Plus 全量注册 + dev /api 走 vite proxy** — 是什么：`main.ts` 中 `app.use(ElementPlus)` 全量注册（不上 on-demand 按需插件）；dev 下 `/api` 经 vite proxy 转发到 NestJS（全局前缀 'api'、端口 3000），不重写路径。为什么：demo 量级全量注册零配置、最省心；proxy 避免本地跨域且与生产同源路径一致。牺牲了：首屏 bundle 偏大（element-plus 全量，gzip 后约 340KB），on-demand 优化留待需要时再做。
 
 - **arch-lint 仍排除 admin 段（沿用现状）** — 是什么：`scripts/arch-lint.mjs` 的 `EXCLUDED_SEGMENTS` 仍含 `admin`，本增量不把 admin 纳入架构红线检查。为什么：admin 红线规则（page-scope 接入范围、禁止扩张 scope 等）应在 admin 业务页成形后再设计，提前纳入会对纯脚手架空跑。牺牲了：admin 代码暂不受 arch-lint 覆盖，纳入与否列为后续独立决策。

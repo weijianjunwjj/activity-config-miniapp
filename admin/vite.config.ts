@@ -10,6 +10,10 @@ export default defineConfig({
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
+    // 强制全仓只用一份 vue。后续 vue-page-scope 经 npm link 接入时，
+    // symlink 库可能解析到自带的 vue 副本 → 双 Vue 实例（reactivity/inject 失效）。
+    // 提前埋护栏，edit 增量接 scope 时无需再改。
+    dedupe: ['vue'],
   },
   server: {
     port: 5173,
