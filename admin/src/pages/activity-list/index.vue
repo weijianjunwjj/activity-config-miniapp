@@ -1,9 +1,18 @@
 <script setup lang="ts">
 import { ElMessage } from 'element-plus'
+import { useRouter } from 'vue-router'
 import { useActivityList } from './useActivityList'
 import type { ActivityStatus } from '@/types/activity'
 
+const router = useRouter()
 const { loading, error, activities, load } = useActivityList()
+
+function goCreate(): void {
+  router.push('/activity-edit')
+}
+function goEdit(id: string): void {
+  router.push(`/activity-edit/${id}`)
+}
 
 const STATUS_META: Record<ActivityStatus, { label: string; type: 'info' | 'success' | 'warning' }> =
   {
@@ -17,8 +26,7 @@ function formatTime(iso: string): string {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('zh-CN')
 }
 
-// edit / applications / funnel / 新建 页随后续增量（step 6/7/8/10）落地，
-// 当前仅占位提示，不接死路由。
+// applications / funnel 页随后续增量（step 8/10）落地，当前仅占位提示，不接死路由。
 function todo(feature: string): void {
   ElMessage.info(`「${feature}」将在后续增量上线`)
 }
@@ -30,7 +38,7 @@ function todo(feature: string): void {
       <h2 class="activity-list__title">活动列表</h2>
       <div class="activity-list__actions">
         <el-button :loading="loading" @click="load">刷新</el-button>
-        <el-button type="primary" @click="todo('新建活动')">新建活动</el-button>
+        <el-button type="primary" @click="goCreate">新建活动</el-button>
       </div>
     </div>
 
@@ -61,7 +69,7 @@ function todo(feature: string): void {
       </el-table-column>
       <el-table-column label="操作" width="240" fixed="right">
         <template #default="{ row }">
-          <el-button link type="primary" @click="todo(`编辑 ${row.title}`)">编辑</el-button>
+          <el-button link type="primary" @click="goEdit(row.id)">编辑</el-button>
           <el-button link type="primary" @click="todo(`报名记录 ${row.title}`)">报名</el-button>
           <el-button link type="primary" @click="todo(`漏斗 ${row.title}`)">漏斗</el-button>
         </template>

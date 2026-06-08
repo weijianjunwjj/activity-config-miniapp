@@ -15,14 +15,20 @@
 | 4 | 埋点上报 POST /api/track | ✅ `c74f337` |
 | 5.1–5.4 | miniapp 首页 / DynamicForm / 提交 / page-scope 全量接入 | ✅ 全 done |
 | **9** | **漏斗聚合接口 GET /api/admin/activities/:id/funnel** | ✅ 完成（server 端） |
-| **7** | **admin 活动列表页 + admin 脚手架** | ✅ **本轮完成（第一刀）** |
-| 6 | admin 活动编辑页（useActivityEditScope） | ❌ 下一刀，首个 scope 页 |
-| 8 | admin 报名记录页（按 snapshot 渲染） | ❌ |
+| **7** | **admin 活动列表页 + admin 脚手架** | ✅ 完成（第一刀） |
+| **6** | **admin 活动编辑页（useActivityEditScope，首个 scope 页）** | ✅ **本轮完成** |
+| 8 | admin 报名记录页（按 snapshot 渲染） | ❌ 下一刀（useApplicationsScope） |
 | 10 | admin 漏斗页 + 埋点流水 | ❌ |
 | 11 | 基础设施补丁（userId / 防重复 / 分页） | ◻ 部分（miniapp 内已有 userId/track/request） |
 | 12–13 | docs/schema.md / README / 截图 / 架构图 | ◻ README 已重写，schema.md 待补 |
 
-**当前结论**：server 后端 API 面已 **100% 完整**（step 1–4 + step 9）。admin 前端已起脚手架 + 活动列表页（step 7）。下一刀是 admin 活动编辑页（step 6，首个 vue-page-scope 接入页）。
+**当前结论**：server API 面 100% 完整；admin 已有脚手架 + 列表页 + **编辑页（首个 vue-page-scope 接入页，scope 范式见 `docs/admin-scope.md`）**。下一刀是 admin 报名记录页（step 8，第二个 scope 页，按 snapshot 渲染）。
+
+## ⚠️ 环境前提（必读，否则 admin build 失败）
+- **admin 也依赖本地 npm link / junction 接入 vue-page-scope**（symlink → `D:/VSCode/vue-page-scope`），**不写进 package.json**（与 miniapp 一致）。新克隆 / 换机需手动重建链接，否则 `cd admin && npm run build` 报找不到 `vue-page-scope`。
+- 重建命令（admin 侧 junction，本轮实际采用，绕过损坏的全局 link）：
+  `cmd /c mklink /J admin\node_modules\vue-page-scope D:\VSCode\vue-page-scope`
+- **已知环境问题**：全局 `npm link` 入口 `C:\Users\Administrator\AppData\Roaming\npm\node_modules\vue-page-scope` 是**损坏的 reparse point**（rmdir/fsutil 均无法删除，解析即报 mount-point 错），可能同样影响 miniapp 的全局 link。本轮 admin 改用直接 junction 绕过；该全局损坏项留作独立环境清理，未处理。
 
 ## 近两轮做了什么
 **Step 9（server 漏斗）**
@@ -31,20 +37,28 @@
 - 验证：`cd server && npm run build && npm test`（6 suites / 49 tests）+ `npm run lint:arch` 通过。决策见 decisions「Step 9」节。
 
 **admin 第一刀（脚手架 + 活动列表页，step 7）**
-- 新建独立子工程 `admin/`：Vite + Vue3 + TS + Element Plus + vue-router + axios（用户已批准依赖集；非 monorepo，与 server/miniapp 平行）。
-- 落地 activity-list 只读页（普通 composable `useActivityList`，§6.1 不用 page-scope），api 客户端 `src/api/`，路由 `src/router/`，类型 `src/types/activity.ts`。
-- edit/applications/funnel/新建 按钮当前为占位提示（ElMessage），不接死路由。
-- 验证：`cd admin && npm install && npm run build`（vue-tsc 类型检查 + vite build 全过）+ 根 `npm run lint:arch` 通过。决策见 decisions「admin 模块起步」节。
+- 新建独立子工程 `admin/`：Vite + Vue3 + TS + Element Plus + vue-router + axios（非 monorepo，与 server/miniapp 平行）。
+- activity-list 只读页（普通 composable `useActivityList`，§6.1 不用 page-scope）+ api/router/types。
+- 决策见 decisions「admin 模块起步」节。
+
+**admin 第二刀（活动编辑页，step 6 —— 首个 vue-page-scope 接入页）**
+- 接 vue-page-scope（本地 junction）；`src/scopes/activity-edit.scope.ts`（`definePageScope`，lifecycle 'auto'）+ `src/pages/activity-edit/index.vue`。
+- `/activity-edit/:id?` 单路由兼容新建/编辑；api 补 get/create/update；列表页「新建」「编辑」接真路由。
+- 5 条护栏全部落地（router-view :key、保存后跳转、防重复加载、客户端 UX 校验、字段简单编辑）——详见 `docs/admin-scope.md`。
+- 决策点 1–4（npm link 不入 package.json / defer schemaVersion 等 / 客户端校验 / 路由形态）+ scope 范式 → 写入 `docs/admin-scope.md`，**未新增 decisions.md 条目**（按要求）。
+- 验证：`cd admin && npm run build`（vue-tsc + vite build 全过）+ 根 `npm run lint:arch` 通过。
+- ✅ **运行时冒烟通过**（server:3000 + admin dev:5173，浏览器实跑）：列表加载 → 新建填表保存(POST/已创建) → router.replace 到 :id 转编辑态 → 整页刷新冷加载重 loadActivity → 改字段保存(PUT/已保存/留页) → 回列表见更新 → 点编辑进对应活动 → key 重复 & select 无 options 前端拦截(warning，server 无脏数据漏存) → 控制台零错误(无双 Vue/scope/proxy)。顶层代理读写、auto 生命周期、:key 重挂载均运行时为真。
+- 冒烟工具：`.claude/launch.json`（admin dev，gitignore 排除）+ Claude Preview MCP（preview_click 合成 click 不触发 Vue 监听器，改用 preview_eval 派发真实 click/输入）。dev.db 残留一条测试活动「冒烟测试活动改」（无 delete 接口、dev.db gitignore，未清）。
 
 ## 锁死的决策（别重开）
 - SPEC 不重设计，Step 1–5 不重开。
 - D-4 keyed instance / 并发多实例：继续 deferred，别偷偷做。
 - 云部署后置：不做域名/HTTPS/CI/CD/DB 迁移（见 decisions「云部署后置」）。
-- vue-page-scope 经 npm link → `D:/VSCode/vue-page-scope`（miniapp 已用）；admin 待 edit 页增量再接。
+- vue-page-scope 经本地 link/junction → `D:/VSCode/vue-page-scope`（miniapp + admin 均用，不入 package.json）。
 
 ## 下一步候选
-1. **admin 活动编辑页（step 6，首个 scope 页）** —— 接 vue-page-scope（npm link）+ useActivityEditScope；需用 GET/POST/PUT 活动接口；含字段配置表单。是 admin 主线下一刀。
-2. **admin 活动列表→编辑/新建 跳转打通** —— 随 step 6 一并把列表页占位按钮接真路由。
+1. **admin 报名记录页（step 8，第二个 scope 页）** —— `useApplicationsScope`，按 fieldsSnapshotJson 渲染、多 schemaHash 分组（SPEC §8.1）；需 server 补 `GET /admin/activities/:id/applications`（§4.1，当前未实现，属契约新增）。
+2. **admin 漏斗页（step 10）** —— `useFunnelScope`，消费已就绪的 funnel 接口；含埋点流水 tab（不新增 scope，§20.7）。
 3. docs/schema.md 补全（step 12）—— 低风险纯文档，可穿插。
 
-推荐：继续 admin 主线，下一刀 step 6 活动编辑页（注意：接 vue-page-scope 属库接入，按既有 npm link 方式即可，非新决策点）。
+推荐：开 step 8（注意需先在 server 补 applications 列表接口，属契约新增，可本地实现但建议先确认）。

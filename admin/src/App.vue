@@ -6,7 +6,8 @@
       <span class="app__title">活动配置后台</span>
     </el-header>
     <el-main class="app__main">
-      <router-view />
+      <!-- :key=fullPath：/activity-edit/:id? 同组件跨路由强制重挂载，防 scope 状态串味 -->
+      <router-view :key="$route.fullPath" />
     </el-main>
   </el-container>
 </template>
