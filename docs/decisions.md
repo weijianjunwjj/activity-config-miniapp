@@ -57,6 +57,18 @@
 
 - **转化率不在服务端四舍五入** — 是什么：clickRate/submitRate/failRate 返回原始浮点（分母 `Math.max(_,1)` 防 0 除），不 round。为什么：SPEC §4.2 只定义 0–1 数值未规定精度，格式化是展示层职责，服务端保留全精度更通用。牺牲了：前端须自行格式化百分比，不同消费方可能呈现不同小数位。
 
+## 决策原文 (SPEC §10.1) — admin 模块起步（Step 6/7 脚手架）
+
+- **admin 作为第三个独立子工程，非 monorepo** — 是什么：`admin/` 与 `server/`、`miniapp/` 平行，自带 package.json / node_modules / tsconfig，根包仍只承载 arch-lint，不声明 workspaces。为什么：沿用项目既定结构（三端独立、不抽 shared、类型各自维护），保持一致心智，避免引入 workspace 提升管理复杂度。牺牲了：三端公共类型需手动同步（§20.13 已是硬约束），无依赖提升、装三次依赖。
+
+- **第一刀 = 脚手架 + 活动列表页（list 先于 edit）** — 是什么：admin 首个增量落地 Vite+Vue3+TS 骨架 + router + axios 客户端 + Element Plus 接线 + activity-list 只读页（普通 composable，§6.1）；edit/applications/funnel 页随后续增量补。为什么：SPEC §9 的 6→7 顺序非硬约束（§20 只锁 step5 子序），新项目宜先用最简的只读页打通「能跑+api 层+路由+真实页」，把 scope-heavy 的 edit 页风险后置。牺牲了：偏离 SPEC §9 列出的 6→7 文字顺序（语义不变，仅 admin 内部先后调整）。
+
+- **vue-page-scope 推迟到首个 scope 页（edit）增量再 npm link** — 是什么：本增量 list 页是普通 composable、不用 page-scope，故 admin/package.json 暂不声明 vue-page-scope；待 edit 页（首个 scope 页）落地时再随它 npm link → `D:/VSCode/vue-page-scope`（沿用 miniapp 做法）。为什么：让依赖与首次实际使用对齐，避免现在挂个未用的 link 依赖徒增 install 不可复现风险。牺牲了：库接入推迟一刀，edit 增量需同时处理 link + scope 接入。
+
+- **Element Plus 全量注册 + dev /api 走 vite proxy** — 是什么：`main.ts` 中 `app.use(ElementPlus)` 全量注册（不上 on-demand 按需插件）；dev 下 `/api` 经 vite proxy 转发到 NestJS（全局前缀 'api'、端口 3000），不重写路径。为什么：demo 量级全量注册零配置、最省心；proxy 避免本地跨域且与生产同源路径一致。牺牲了：首屏 bundle 偏大（element-plus 全量，gzip 后约 340KB），on-demand 优化留待需要时再做。
+
+- **arch-lint 仍排除 admin 段（沿用现状）** — 是什么：`scripts/arch-lint.mjs` 的 `EXCLUDED_SEGMENTS` 仍含 `admin`，本增量不把 admin 纳入架构红线检查。为什么：admin 红线规则（page-scope 接入范围、禁止扩张 scope 等）应在 admin 业务页成形后再设计，提前纳入会对纯脚手架空跑。牺牲了：admin 代码暂不受 arch-lint 覆盖，纳入与否列为后续独立决策。
+
 ## 决策原文 (SPEC §10.1) — 护栏门禁
 
 - **护栏停在检测层（半门禁）** — 是什么：AI 护栏只落检测层（`arch-lint` 可跑、能抓违规、违规 exit 1），未落强制层（无 git hook、无 CI 自动触发）；触发靠 CC 工作流规程（见 `ai-collab-rules.md`）+ 人工，非机械拦截。为什么：强制层（husky 本地 hook / GitHub Actions）要么新增依赖、要么从零搭 CI 基建，属架构性决策点，按项目硬约束须停下交用户定，不在护栏 MVP 范围内；且本项目提交结构（用户拍板 + CC 主施工 + Codex 二审）下"改完跑 lint"已可由工作流规程覆盖，强制层边际收益偏低。牺牲了：lint 不会在 commit/push 时自动拦截，违规可被绕过——现状只要不跑 lint 即可绕，即便日后加 pre-commit hook 也能用 `--no-verify` 跳过；换取零新增依赖、不改工程结构、不踩架构决策红线，升全门禁路径（pre-commit 快反馈 / CI 主干强制）留作独立决策、与护栏 MVP 解耦。
