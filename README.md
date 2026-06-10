@@ -165,23 +165,23 @@ admin 已落地四页（独立 Vue3 + Vite + Element Plus 工程）：
 
 **报名记录 · schema 快照分组**（核心价值）—— 同一活动改字段后，历史报名按各自 snapshot 渲染：当前 schema 组有「邮箱」列、历史 schema 组没有，互不串味。
 
-![报名记录 - schema 快照分组](docs/images/applications-schema-groups.png)
+![报名记录 - schema 快照分组](docs/images/applications-schema-groups.webp)
 
 **漏斗分析** —— UV 漏斗 + 纯 CSS 转化条 + 失败原因 Top5（数字 + 百分比，不引图表库）。
 
-![漏斗分析](docs/images/funnel.png)
+![漏斗分析](docs/images/funnel.webp)
 
 **埋点流水** —— 漏斗页的「埋点流水」tab：事件时间线 + payload，按事件类型着色。
 
-![埋点流水](docs/images/funnel-tracks.png)
+![埋点流水](docs/images/funnel-tracks.webp)
 
 **活动编辑 · schema 配置** —— 字段 key / label / type / required / options 配置，是 schema-driven 链路的源头。
 
-![活动编辑 - 字段配置](docs/images/activity-edit.png)
+![活动编辑 - 字段配置](docs/images/activity-edit.webp)
 
 **活动列表** —— 后台总览，状态标签 + 各页入口。
 
-![活动列表](docs/images/activity-list.png)
+![活动列表](docs/images/activity-list.webp)
 
 ## 11. 本地启动
 
