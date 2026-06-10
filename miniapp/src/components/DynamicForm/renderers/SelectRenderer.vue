@@ -43,6 +43,8 @@ function onChange(e: Event): void {
 .control {
   width: 100%;
   box-sizing: border-box;
+  min-height: 76rpx;
+  line-height: 44rpx;
   padding: 16rpx;
   border: 1rpx solid #ddd;
   border-radius: 8rpx;
