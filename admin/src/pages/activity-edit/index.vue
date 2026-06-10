@@ -126,7 +126,11 @@ function onBack(): void {
 <style scoped>
 .activity-edit {
   padding: 16px;
-  max-width: 900px;
+}
+/* 满宽布局，但基础信息表单输入框限可读宽度（字段配置行仍铺满） */
+.activity-edit__card .el-form-item__content .el-input,
+.activity-edit__card .el-form-item__content .el-select {
+  max-width: 520px;
 }
 .activity-edit__bar {
   display: flex;

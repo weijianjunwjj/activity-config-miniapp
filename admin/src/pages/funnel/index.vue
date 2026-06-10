@@ -77,7 +77,6 @@ function onBack(): void {
 <style scoped>
 .funnel {
   padding: 16px;
-  max-width: 900px;
 }
 .funnel__bar {
   display: flex;
@@ -97,6 +96,9 @@ function onBack(): void {
   grid-template-columns: repeat(4, 1fr);
   gap: 12px;
   margin-bottom: 16px;
+}
+.funnel__reasons {
+  max-width: 640px;
 }
 .funnel__stat {
   text-align: center;
