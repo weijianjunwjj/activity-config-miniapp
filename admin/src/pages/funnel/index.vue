@@ -47,22 +47,7 @@ function onBack(): void {
     />
 
     <template v-if="scope.hasData && scope.response">
-      <!-- 转化漏斗（纯 CSS 条，按 UV 占比递减） -->
-      <el-card shadow="never" class="funnel__chart">
-        <template #header>转化漏斗</template>
-        <div v-for="b in bars" :key="b.label" class="funnel__bar-row">
-          <span class="funnel__bar-label">{{ b.label }} UV</span>
-          <div class="funnel__bar-track">
-            <div class="funnel__bar-fill" :style="{ width: b.pct + '%', background: b.color }" />
-          </div>
-          <span class="funnel__bar-meta">
-            <b>{{ b.uv }}</b>
-            <em v-if="b.conv">{{ b.conv }}</em>
-          </span>
-        </div>
-      </el-card>
-
-      <!-- 四个 UV 数字 -->
+      <!-- 顶部 KPI 数字卡 -->
       <div class="funnel__stats">
         <el-card shadow="never" class="funnel__stat">
           <div class="funnel__stat-num">{{ scope.response.viewUV }}</div>
@@ -85,19 +70,35 @@ function onBack(): void {
         </el-card>
       </div>
 
-      <!-- 失败原因 Top5 -->
-      <el-card shadow="never" class="funnel__reasons">
-        <template #header>失败原因 Top 5</template>
-        <el-empty
-          v-if="scope.response.failureReasons.length === 0"
-          description="暂无失败记录"
-        />
-        <el-table v-else :data="scope.response.failureReasons" border size="small">
-          <el-table-column type="index" label="#" width="50" />
-          <el-table-column prop="reason" label="原因" />
-          <el-table-column prop="count" label="次数" width="100" />
-        </el-table>
-      </el-card>
+      <!-- 下方：转化漏斗 + 失败原因 左右并排 -->
+      <div class="funnel__lower">
+        <el-card shadow="never" class="funnel__chart">
+          <template #header>转化漏斗</template>
+          <div v-for="b in bars" :key="b.label" class="funnel__bar-row">
+            <span class="funnel__bar-label">{{ b.label }} UV</span>
+            <div class="funnel__bar-track">
+              <div class="funnel__bar-fill" :style="{ width: b.pct + '%', background: b.color }" />
+            </div>
+            <span class="funnel__bar-meta">
+              <b>{{ b.uv }}</b>
+              <em v-if="b.conv">{{ b.conv }}</em>
+            </span>
+          </div>
+        </el-card>
+
+        <el-card shadow="never" class="funnel__reasons">
+          <template #header>失败原因 Top 5</template>
+          <el-empty
+            v-if="scope.response.failureReasons.length === 0"
+            description="暂无失败记录"
+          />
+          <el-table v-else :data="scope.response.failureReasons" border size="small">
+            <el-table-column type="index" label="#" width="50" />
+            <el-table-column prop="reason" label="原因" />
+            <el-table-column prop="count" label="次数" width="80" />
+          </el-table>
+        </el-card>
+      </div>
     </template>
 
     <el-empty v-else-if="!scope.loading" description="暂无漏斗数据" />
@@ -107,6 +108,8 @@ function onBack(): void {
 <style scoped>
 .funnel {
   padding: 16px;
+  max-width: 1160px;
+  margin: 0 auto;
 }
 .funnel__bar {
   display: flex;
@@ -127,9 +130,14 @@ function onBack(): void {
   gap: 12px;
   margin-bottom: 16px;
 }
+.funnel__lower {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
 .funnel__chart {
-  margin-bottom: 16px;
-  max-width: 720px;
+  flex: 1;
+  min-width: 0;
 }
 .funnel__bar-row {
   display: flex;
@@ -173,7 +181,8 @@ function onBack(): void {
   font-size: 12px;
 }
 .funnel__reasons {
-  max-width: 640px;
+  width: 360px;
+  flex-shrink: 0;
 }
 .funnel__stat {
   text-align: center;
