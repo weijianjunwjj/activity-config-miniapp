@@ -91,6 +91,17 @@ flowchart LR
 代码真源是 `server/src/common/activity-schema.types.ts`；契约锚点文档是 [`docs/schema.md`](docs/schema.md)
 （定位为"契约锚点，不是凌驾代码的圣经"）。
 
+### 小程序端（schema 动态渲染）
+
+C 端按拉取的 schema 动态渲染，无硬编码表单——同一套 `DynamicForm` 按字段 `type` 分发到各 renderer。
+
+<p>
+  <img src="docs/images/miniapp-index.png" alt="小程序活动首页" width="300" />
+  <img src="docs/images/miniapp-apply-form.png" alt="小程序 DynamicForm 报名表单" width="300" />
+</p>
+
+> 左：活动首页（标题 / 状态 / 报名按钮）。右：报名表单，姓名 / 手机号 / 城市 / 备注 四类字段由 input / phone / select / textarea 四个 renderer 动态渲染。
+
 ## 6. 设计价值：schemaHash / reason / validation / tracking
 
 这几块是项目"数据治理味儿"最浓的部分（详见 [`docs/schema.md`](docs/schema.md)）：
