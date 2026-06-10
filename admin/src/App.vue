@@ -19,17 +19,24 @@ body,
   height: 100%;
   margin: 0;
 }
+/* 容器占满一屏；el-header 取自身高度，el-main 默认 flex:1 吃掉剩余高度 */
+.app {
+  height: 100vh;
+}
 .app__header {
   display: flex;
   align-items: center;
   background: #1f2d3d;
   color: #fff;
+  flex-shrink: 0;
 }
 .app__title {
   font-size: 18px;
   font-weight: 600;
 }
+/* main = 视口 − 头部；内容超高时只在 main 内滚动，整页不出滚动条 */
 .app__main {
   background: #f5f7fa;
+  overflow-y: auto;
 }
 </style>
