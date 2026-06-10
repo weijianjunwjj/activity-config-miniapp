@@ -24,10 +24,10 @@ Activity Config Miniapp 是一个面向运营活动的 schema-driven 配置系�
 
 | 模块 | 状态 | 说明 |
 |---|---|---|
-| `server/`（NestJS） | ✅ 主链路已落地 | 活动 schema、字段校验、reason、schemaHash、apply / track 接口，核心测试已覆盖 |
-| `miniapp/`（uni-app） | ✅ 动态渲染已落地 | DynamicForm 按字段 type 分发到各 renderer，apply 报名链路打通 |
-| `spike/`（vue-page-scope） | ✅ Spike 验证中 | 自研页面级状态容器在 Vue3 / uni-app 双运行时的适用性验证 |
-| `admin/`（运营后台） | ⏳ **已设计未实现** | SPEC §4.1 / §6.2 / §8.1 已完整规划（列表 / 编辑 / 报名记录 / 漏斗四页），但仓库内**尚无 `admin/` 目录** |
+| `server/`（NestJS） | ✅ 接口面完整 | 活动 CRUD、apply（snapshot + schemaHash）、track、funnel 聚合、applications 列表，核心测试已覆盖 |
+| `miniapp/`（uni-app） | ✅ 动态渲染已落地 | DynamicForm 按字段 type 分发到各 renderer，apply 报名链路打通，apply 页接入 vue-page-scope |
+| `spike/`（vue-page-scope） | ✅ Spike 通过 | 自研页面级状态容器在 Vue3 / uni-app 双运行时的适用性验证，结论 Pass |
+| `admin/`（运营后台 Vue3） | ✅ 四页已实现 | 活动列表 / 编辑 / 报名记录 / 漏斗；其中编辑·报名记录·漏斗三页接入自研 vue-page-scope，范式见 [`docs/admin-scope.md`](docs/admin-scope.md) |
 | 云部署 | ⏳ **后置** | 见第 13 节，本阶段不做 |
 
 ## 4. 工程结构（重要：不是 monorepo）
@@ -36,6 +36,7 @@ Activity Config Miniapp 是一个面向运营活动的 schema-driven 配置系�
 activity-config-miniapp/
 ├── package.json        ← 极简轻根包，仅承载 arch-lint 脚本，不声明 workspaces、不加 deps
 ├── server/             ← 独立 npm 包（NestJS + Prisma）
+├── admin/              ← 独立 npm 包（Vue3 + Vite + Element Plus，运营后台四页）
 ├── miniapp/            ← 独立 npm 包（uni-app + Vite）
 ├── spike/              ← vue-page-scope 验证目录
 ├── .claude/skills/     ← 项目级 AI Skill（提交到 GitHub，面试官可见）
@@ -46,18 +47,45 @@ activity-config-miniapp/
 ```
 
 - **root package 是极简轻根包**，不是 pnpm monorepo。它只承载项目级工具脚本（arch-lint），不声明 workspaces、不加任何依赖。
-- `server/` 与 `miniapp/` 是**各自独立的 npm 包**，各自 `package.json`、各自 `node_modules`。
+- `server/`、`admin/`、`miniapp/` 是**各自独立的 npm 包**，各自 `package.json`、各自 `node_modules`，三端类型独立维护（不抽 shared，协议见 `docs/schema.md`）。
 - **命令一律用 `npm`，不要用 `pnpm`。**
+- `admin/` 经本地 npm link / junction 接入自研 `vue-page-scope`（不写进 package.json，与 miniapp 一致）；换机需重建链接，详见 `docs/handoff.md`。
 
 ## 5. schema-driven 主链路
 
 ```
-后台配置（admin，已设计未实现）
+后台配置（admin 活动编辑页）
   → server 落库 + 二次校验（fieldsJson / schemaHash）
   → 小程序拉取 schema 动态渲染（DynamicForm + renderers）
   → 用户报名（apply，按 fieldsSnapshotJson 冻结快照）
   → 数据回流 + 行为埋点（track）
-  → 漏斗统计（funnel，failureReasons 分组）
+  → 后台回看：报名记录（按 snapshot 分组）+ 漏斗统计（funnel，failureReasons 分组）
+```
+
+```mermaid
+flowchart LR
+  subgraph admin["admin 运营后台 (Vue3 + Element Plus)"]
+    A1["活动列表"]
+    A2["活动编辑<br/>useActivityEditScope"]
+    A3["报名记录<br/>useApplicationsScope"]
+    A4["漏斗分析<br/>useFunnelScope"]
+  end
+  subgraph server["server (NestJS + Prisma + SQLite)"]
+    direction TB
+    S["活动 CRUD · apply(+snapshot+hash)<br/>track · funnel · applications"]
+    DB[("SQLite")]
+    S --- DB
+  end
+  subgraph miniapp["miniapp (uni-app)"]
+    M1["活动首页"]
+    M2["DynamicForm 报名<br/>useApplyScope"]
+  end
+
+  A2 -- "配置 schema" --> S
+  S -- "GET 活动 schema" --> M1 --> M2
+  M2 -- "apply / track" --> S
+  S -- "报名(按 snapshot 分组)" --> A3
+  S -- "漏斗(UV 去重 + 转化率)" --> A4
 ```
 
 代码真源是 `server/src/common/activity-schema.types.ts`；契约锚点文档是 [`docs/schema.md`](docs/schema.md)
@@ -95,7 +123,9 @@ server 端核心链路已有测试（运行 `cd server; npm test`），覆盖：
 - `schema-hash.spec.ts` — schemaHash 稳定性（键序不影响、字段序 / 选项序影响）。
 - `schema-validator.spec.ts` — `missing_required` / `invalid_type` / `invalid_option`。
 - `application.service.spec.ts` — apply 成功 / offline 拒收 / 各 reason 路径。
+- `admin-applications.service.spec.ts` — 报名列表分页 / 404 / 每条 snapshot·hash 不串味 / currentSchemaHash。
 - `track.service.spec.ts` — `submit_failed` 带 reason、track 400 不带 reason、view 不双计。
+- `funnel.service.spec.ts` — UV 去重键、转化率防 0 除、失败原因 Top5、payload 防御性解析。
 - `activity.mapper.spec.ts` — 实体映射。
 
 ## 9. AI 协作层
@@ -109,10 +139,16 @@ server 端核心链路已有测试（运行 `cd server; npm test`），覆盖：
 
 > Skill 放在 Claude Code 官方项目级目录 `.claude/skills/`，并通过 `.gitignore` 白名单提交到 GitHub（`.claude/` 其余本地配置仍忽略），既是可执行 Skill 也是公开协作资产。
 
-## 10. admin 是「已设计未实现」
+## 10. admin 运营后台（已实现四页）
 
-需要明确：**admin 运营后台目前没有实现。** 它在 SPEC 中已完整设计（接口、scope、四个页面、施工步骤），
-但仓库内尚无 `admin/` 代码。涉及 admin 的字段影响，目前只在文档 / TODO 钩子中记录。
+admin 已落地四页（独立 Vue3 + Vite + Element Plus 工程）：
+
+- **活动列表** — 普通 composable（§6.1，不用 page-scope），列表 + 新建 / 编辑 / 报名 / 漏斗入口。
+- **活动编辑** `useActivityEditScope` — 基础信息 + 字段配置（不做拖拽），新建 / 编辑合一路由，客户端 key 唯一 + select 必带 options 校验。
+- **报名记录** `useApplicationsScope` — **按每条 `fieldsSnapshotJson` 渲染**、按 `schemaHash` 分组，标注「当前 / 历史 schema」，历史数据不被新 schema 串味。
+- **漏斗分析** `useFunnelScope` — 四个 UV 数字 + 三转化率 + 失败原因 Top5，30s 周期刷新。
+
+后三页是自研 `vue-page-scope` 的接入样板，接入范式（路由参数注入、防重复加载、router-view key 隔离等）见 [`docs/admin-scope.md`](docs/admin-scope.md)。埋点流水 tab 待补（需 server `tracks` 接口，契约已锁、待二审）。
 
 ## 11. 本地启动
 
@@ -121,6 +157,13 @@ server 端核心链路已有测试（运行 `cd server; npm test`），覆盖：
 cd server
 npm install
 npm run start:dev
+
+# admin（运营后台，另开终端）
+cd admin
+npm install
+# 首次需接入自研 vue-page-scope（本地 junction，详见 docs/handoff.md）：
+#   cmd /c mklink /J admin\node_modules\vue-page-scope D:\VSCode\vue-page-scope
+npm run dev               # http://localhost:5173，/api 代理到 server :3000
 
 # miniapp（uni-app，另开终端）
 cd miniapp
@@ -146,7 +189,7 @@ npm test            # 跑 server 核心 spec
 
 ## 14. 后续路线图
 
-1. 实现 admin 运营后台（列表 / 编辑 / 报名记录 / 漏斗，按 SPEC §8.1）。
+1. 补 admin 埋点流水 tab（需 server `tracks` 接口，契约已锁、待 Codex 二审）。
 2. 沿 `activity-add-field` 模板沉淀更多 AI Skill。
 3. 视情况把护栏从检测层升到 git hook / CI 强制层（独立决策）。
 4. 主链路稳定后，做轻量云部署 demo 或录屏兜底。
