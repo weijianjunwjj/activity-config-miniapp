@@ -75,6 +75,10 @@
 
 - **`GET /admin/activities/:id/applications` envelope 带 currentSchemaHash，server 解析为对象** — 是什么：响应 `{ total, limit, offset, currentSchemaHash, items[] }`；每条 item 含 `formData`/`fieldsSnapshot`（server 解析自 JSON，snapshot 保留原序）/`schemaHash`/`mockUserId`/`createdAt`；`currentSchemaHash` 是活动当前 fieldsJson 的 canonical hash；分页 `limit`(默认50,≤200)/`offset`(默认0)；活动不存在 → 404。为什么：schemaHash 只能 server 算（§20.3/决策#10），把当前 hash 放进 envelope 让 client 标「当前/历史 schema」只做字符串比对、且省一次活动详情请求；解析为对象与活动列表接口风格一致；分组本身交 client scope（§6.2），server 只给扁平记录 + 当前 hash。牺牲了：applications 读接口与 schema-hash 逻辑耦合（每次列表要算一次当前活动 hash），换取 client 端零 hash 逻辑、不重复 canonical 规则。
 
+## 决策原文 (SPEC §10.1) — Step 10 余项 tracks 流水接口契约（Codex 二审）
+
+- **`GET /admin/activities/:id/tracks` 契约对齐 applications + 三处二审细化** — 是什么：响应 `{ total, limit, offset, items[] }`，每条 `{ id, mockUserId, eventType, payload: Record|null, createdAt: ISO }`；`orderBy: [{createdAt:desc},{id:desc}]`；payload 防御解析（NULL/非法 JSON/数组/非对象 → null）；分页默认 50/0、limit≤200、活动不存在 404；不做 eventType 筛选。为什么：与 applications 列表接口同构、保持一致心智；本契约经 **Codex 二审通过（带细化）**，补锁三点——①createdAt 加 id 稳定 tiebreak 防 offset 分页同时间记录重漏，②payload 防御解析防单条坏数据致 500（与 funnel 一致），③返回类型写全（eventType: TrackEventType、payload 可空、createdAt ISO）。牺牲了：与 applications 几乎重复一套读接口结构（未抽公共分页/解析层），换取 track / application 两域解耦、各自独立演进。admin 侧流水作 funnel tab、复用 useFunnelScope（独立 events 状态，不与 30s 刷新阻塞）、不新增 scope（§20.7）。
+
 ## 决策原文 (SPEC §10.1) — 护栏门禁
 
 - **护栏停在检测层（半门禁）** — 是什么：AI 护栏只落检测层（`arch-lint` 可跑、能抓违规、违规 exit 1），未落强制层（无 git hook、无 CI 自动触发）；触发靠 CC 工作流规程（见 `ai-collab-rules.md`）+ 人工，非机械拦截。为什么：强制层（husky 本地 hook / GitHub Actions）要么新增依赖、要么从零搭 CI 基建，属架构性决策点，按项目硬约束须停下交用户定，不在护栏 MVP 范围内；且本项目提交结构（用户拍板 + CC 主施工 + Codex 二审）下"改完跑 lint"已可由工作流规程覆盖，强制层边际收益偏低。牺牲了：lint 不会在 commit/push 时自动拦截，违规可被绕过——现状只要不跑 lint 即可绕，即便日后加 pre-commit hook 也能用 `--no-verify` 跳过；换取零新增依赖、不改工程结构、不踩架构决策红线，升全门禁路径（pre-commit 快反馈 / CI 主干强制）留作独立决策、与护栏 MVP 解耦。

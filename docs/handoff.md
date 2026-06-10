@@ -73,15 +73,10 @@
 - 修乱码：删损坏测试活动 + UTF-8 重建（见上 Step 8 备注）。根因＝Bash 工具传中文给 `curl -d` 损坏字节；**今后造数据走 UTF-8 文件 + `--data-binary @file` 或走 UI**。
 - `docs/schema.md`：已存在且完整（上个会话写），本轮**修正一处 doc/impl 漂移**——§5.2/§2 原将 `label`/`placeholder` 改动列为 soft change（hash 不变），与 `schema-hash.ts` 实现不符（实测改 label/placeholder 均产生新 hash）。按红线 8 同步方向＝改文档对齐实现（算法是 §20.3 硬约束，不动）。
 
-## 🔒 已锁契约（待 Codex 二审后实现）：tracks 流水接口
-> 用户决定：tracks 契约**走 Codex 二审**，本轮只锁不实现。下次开工先把下面契约交 Codex 二审，过审再落。
-```ts
-// GET /api/admin/activities/:id/tracks?limit=50&offset=0
-interface TrackRecord { id; mockUserId; eventType:'view'|'click_apply'|'submit_success'|'submit_failed'; payload: Record<string,unknown>|null; createdAt }
-interface TracksResponse { total; limit; offset; items: TrackRecord[] }  // createdAt desc
-```
-- 对齐 applications 风格：分页默认 50/0（limit≤200）、payload 解析为对象、活动不存在 404、**不做 eventType 筛选**。
-- admin 侧：流水作为 **funnel 页 tab，复用 `useFunnelScope`**（扩 loadEvents/eventList），**不新增 scope**（§20.7）。
+## ✅ tracks 流水接口（Codex 二审通过 → server 已实现）
+- Codex 二审结论：方向可实施，补锁三处细节（已全部采纳）：①orderBy `[{createdAt:desc},{id:desc}]` 稳定 tiebreak；②payload 防御解析（null/非法/数组/非对象→null）；③返回类型写全。
+- server 已落地 `GET /api/admin/activities/:id/tracks`：`server/src/track/admin-tracks.{service,controller,types}.ts` + `dto/list-tracks-query.dto.ts` + spec（8 suites/59 tests）。真实 curl：total 12 / desc / payload 解析 / 404 / limit=201→400。决策见 decisions「tracks 流水接口契约」节。
+- **待做：admin funnel 页流水 tab**——`el-tabs` 加「埋点流水」tab，扩 `useFunnelScope` 加**独立 events 状态**（eventsLoading/total/limit/offset + loadEvents + 分页），不与漏斗 30s 刷新阻塞、**不新增 scope**（§20.7）。
 
 ## ⚠️ 待办：README 过期叙事（命中暂停清单，需用户定）
 - README `## 10. admin 是「已设计未实现」` 整节**已过期**——admin 四页齐活了。`## 3. 当前实现状态` 也可能需同步。
