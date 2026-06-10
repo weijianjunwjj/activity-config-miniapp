@@ -16,13 +16,13 @@
 | 5.1–5.4 | miniapp 首页 / DynamicForm / 提交 / page-scope 全量接入 | ✅ 全 done |
 | **9** | **漏斗聚合接口 GET /api/admin/activities/:id/funnel** | ✅ 完成（server 端） |
 | **7** | **admin 活动列表页 + admin 脚手架** | ✅ 完成（第一刀） |
-| **6** | **admin 活动编辑页（useActivityEditScope，首个 scope 页）** | ✅ **本轮完成** |
-| 8 | admin 报名记录页（按 snapshot 渲染） | ❌ 下一刀（useApplicationsScope） |
-| 10 | admin 漏斗页 + 埋点流水 | ❌ |
+| **6** | **admin 活动编辑页（useActivityEditScope，首个 scope 页）** | ✅ 完成 |
+| **8** | **admin 报名记录页（useApplicationsScope，按 snapshot 分组）** | ✅ **本轮完成（含 server 接口）** |
+| 10 | admin 漏斗页 + 埋点流水 | ❌ 下一刀（useFunnelScope，接口已就绪） |
 | 11 | 基础设施补丁（userId / 防重复 / 分页） | ◻ 部分（miniapp 内已有 userId/track/request） |
 | 12–13 | docs/schema.md / README / 截图 / 架构图 | ◻ README 已重写，schema.md 待补 |
 
-**当前结论**：server API 面 100% 完整；admin 已有脚手架 + 列表页 + **编辑页（首个 vue-page-scope 接入页，scope 范式见 `docs/admin-scope.md`）**。下一刀是 admin 报名记录页（step 8，第二个 scope 页，按 snapshot 渲染）。
+**当前结论**：server API 面 100% 完整（applications 列表接口本轮补齐）；admin 已有脚手架 + 列表 + 编辑页 + **报名记录页（第二个 scope 页，按 snapshot 分组渲染，范式见 `docs/admin-scope.md`）**。剩 admin 漏斗页（step 10，funnel 接口早已就绪）即 admin 四页齐。
 
 ## ⚠️ 环境前提（必读，否则 admin build 失败）
 - **admin 也依赖本地 npm link / junction 接入 vue-page-scope**（symlink → `D:/VSCode/vue-page-scope`），**不写进 package.json**（与 miniapp 一致）。新克隆 / 换机需手动重建链接，否则 `cd admin && npm run build` 报找不到 `vue-page-scope`。
@@ -56,26 +56,24 @@
 - 云部署后置：不做域名/HTTPS/CI/CD/DB 迁移（见 decisions「云部署后置」）。
 - vue-page-scope 经本地 link/junction → `D:/VSCode/vue-page-scope`（miniapp + admin 均用，不入 package.json）。
 
-## 下一次开工：Step 8 报名记录页（先评审，后实现）
+**Step 8（报名记录页，两段，本轮完成）**
+- 第一段 server 接口 `5efed94`：`GET /admin/activities/:id/applications`，envelope `{total,limit,offset,currentSchemaHash,items}`，server 解析 formData/fieldsSnapshot 为对象，每条带自己 snapshot/hash，currentSchemaHash 由 server 算（§20.3），分页 limit(≤200)/offset。契约经评审确认（CC 本地拍板，未走 Codex）；决策见 decisions「Step 8 契约」节。
+- 第二段 admin 页：`src/scopes/applications.scope.ts`（第二个 scope 页）+ `src/pages/applications/index.vue`；按 schemaHash 分组、表头取各组 snapshot、当前/历史标记；路由 `/applications/:activityId`；列表「报名」接真路由。范式见 `docs/admin-scope.md`「第二个 scope 页」节。
+- ✅ 运行时冒烟：造混合 schema 活动（先报名 schema A→改字段→再报名 schema B）→ 页面渲染**两组**「当前 schema / 历史 schema #2」，**历史组不显示新增列**（§3.2 硬约束坐实），列表报名按钮导航正常，控制台零错误。
+- dev.db 残留测试活动「Step8分组验证」(cmq7k0r11…) + 2 条报名（无 delete 接口、gitignore，未清）。
 
-> 用户已定方向：**下次先做 Step 8 方案评审，不直接写码**。当前停在 `b39011f`，今日不动 Step 8。
+## 锁死的决策（别重开）
+- SPEC 不重设计，Step 1–5 不重开。
+- D-4 keyed instance / 并发多实例：继续 deferred，别偷偷做。
+- 云部署后置：不做域名/HTTPS/CI/CD/DB 迁移（见 decisions「云部署后置」）。
+- vue-page-scope 经本地 link/junction → `D:/VSCode/vue-page-scope`（miniapp + admin 均用，不入 package.json）。
 
-执行顺序（严格两段）：
-1. **先补 server applications 列表接口契约** —— `GET /api/admin/activities/:id/applications`（SPEC §4.1，当前未实现）。
-   - 属**契约新增**，命中暂停清单（改/加公开 API）→ 评审里先把契约定清、确认后再落。
-   - 分页 `limit=50, offset=0`（§5.4）；返回需含每条 `formDataJson` / `fieldsSnapshotJson` / `schemaHash` / `mockUserId` / `createdAt`。
-2. **再做 admin applications scope 页** —— `useApplicationsScope`（第二个 vue-page-scope 接入页，复用 `docs/admin-scope.md` 范式）。
+## 下一步：Step 10 admin 漏斗页（admin 最后一页）
+- `useFunnelScope`（第三个 scope 页，复用 `docs/admin-scope.md` 范式）。**funnel 接口 `GET /admin/activities/:id/funnel` 早已就绪（`2ccb515`）**，本步纯 admin 前端，无需动 server。
+- SPEC §8.1 / §6.2：四个数字（viewUV/clickApplyUV/submitSuccessUV/submitFailedUV）+ 两个转化率 + 失败原因 Top5 + 引导文案；漏斗用数字+百分比即可（§12.1 不做复杂图表）。
+- 埋点流水作为 funnel 的 tab 或复用 useFunnelScope，**不新增独立 scope**（§20.7）；tracks 流水需 server 补 `GET /admin/activities/:id/tracks`（§4.1 未实现，属契约新增）——若本步只做漏斗数字、暂不做流水 tab，则无需动 server，建议开工时先确认是否含流水。
+- 列表页「漏斗」按钮接真路由（当前占位）。
+- 边界：不碰复杂图表、不新增多余 scope、三端类型同步。
 
-评审重点（三件事）：
-- **fieldsSnapshotJson 渲染**：报名记录**永远按每条自己的 snapshot 渲染**，不查 activity 当前 schema（§3.2 硬约束 / 决策 #1）。
-- **schemaHash 分组**：多 hash 时分组展示。
-- **当前/历史 schema 标记**：标注「当前 schema / 历史 schema #2」（§8.1）——需定义「当前」判定口径（与活动当前 fieldsJson 的 hash 比对）。
-
-边界（本刀不做）：
-- 不碰 funnel（step 10）、不碰 tracks。
-- 不做复杂表格增强（排序/筛选/列宽记忆等）。
-- 沿用既有约束：不新增多余 scope（§6.1）、三端类型同步（§20.13）。
-
-## 其他候选（非下次主线）
-- admin 漏斗页（step 10）：`useFunnelScope` 消费已就绪 funnel 接口 + 流水 tab（不新增 scope，§20.7）。
+## 其他候选
 - docs/schema.md 补全（step 12）：低风险纯文档，可穿插。

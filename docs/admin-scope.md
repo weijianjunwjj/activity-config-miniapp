@@ -36,6 +36,19 @@ scope.activityId = (route.params.id as string | undefined) ?? null
 4. **客户端 UX 校验**（`validateFields`，仅前端友好拦截，不改 server 契约）——field.key 非空且唯一；select 类型至少一个非空 options。
 5. **字段配置仅 v0.1 简单编辑**——key/label/type/required/placeholder/options；不做拖拽、预览、registry、schema diff。
 
+## 第二个 scope 页：applications（报名记录，Step 8）
+
+沿用上述范式（activityId 经 state 注入、enter→load、防重复加载、router-view :key 隔离），新增**分组渲染**约定：
+
+- **server 只给扁平记录 + `currentSchemaHash`**；分组在 client scope 的 `groupedRecords` getter 做（SPEC §6.2）。
+- **分组键 = `schemaHash`**；每组**表头取该组首条 `fieldsSnapshot`**（§8.1）——不同组列不同，互不串味（§3.2 硬约束：报名记录永远按自己 snapshot 渲染，绝不用活动当前 schema）。
+- **当前/历史标记**：组 hash === `currentSchemaHash` → 「当前 schema」；其余「历史 schema #N」。
+- **编号与排序**：当前组置顶；历史组按组内最新 `createdAt` 倒序，编号从 **#2** 起（当前隐含 #1）。**全历史**（无组匹配 currentSchemaHash，即活动改了 schema 后再无新报名）时历史从 **#1** 起。
+- **hash 比对只在 client 做字符串相等**，canonical hash 由 server 算（§20.3）——client 不复制 hash 逻辑。
+- v0.1 仅拉首页 `limit=50`，不做分页 UI；`total>50` 显示提示（边界：不做复杂表格增强）。
+
+运行时已验证（混合 schema 活动）：当前组含全部字段列、历史组只含历史字段列（如删/改字段后历史组不显示新列），标签「当前 schema / 历史 schema #2」正确。
+
 ## 文件落点
 
 - `admin/src/scopes/activity-edit.scope.ts` —— scope 定义 + 校验/规整纯函数。

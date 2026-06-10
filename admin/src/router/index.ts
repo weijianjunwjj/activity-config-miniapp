@@ -16,5 +16,10 @@ export const router = createRouter({
       name: 'activity-edit',
       component: () => import('@/pages/activity-edit/index.vue'),
     },
+    {
+      path: '/applications/:activityId',
+      name: 'applications',
+      component: () => import('@/pages/applications/index.vue'),
+    },
   ],
 })

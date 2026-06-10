@@ -13,6 +13,9 @@ function goCreate(): void {
 function goEdit(id: string): void {
   router.push(`/activity-edit/${id}`)
 }
+function goApplications(id: string): void {
+  router.push(`/applications/${id}`)
+}
 
 const STATUS_META: Record<ActivityStatus, { label: string; type: 'info' | 'success' | 'warning' }> =
   {
@@ -70,7 +73,7 @@ function todo(feature: string): void {
       <el-table-column label="操作" width="240" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="goEdit(row.id)">编辑</el-button>
-          <el-button link type="primary" @click="todo(`报名记录 ${row.title}`)">报名</el-button>
+          <el-button link type="primary" @click="goApplications(row.id)">报名</el-button>
           <el-button link type="primary" @click="todo(`漏斗 ${row.title}`)">漏斗</el-button>
         </template>
       </el-table-column>
