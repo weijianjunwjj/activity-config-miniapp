@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useFunnelScope } from '@/scopes/funnel.scope'
 
@@ -7,6 +8,20 @@ const router = useRouter()
 
 const scope = useFunnelScope()
 scope.activityId = (route.params.activityId as string | undefined) ?? null
+
+// 纯 CSS 转化条：条宽按各 UV 占「最大 UV」的比例（无图表库，仍属数字+百分比，§12.1）。
+const bars = computed(() => {
+  const r = scope.response
+  if (!r) return []
+  const base = Math.max(r.viewUV, r.clickApplyUV, r.submitSuccessUV, r.submitFailedUV, 1)
+  const pct = (n: number): number => (n / base) * 100
+  return [
+    { label: '浏览', uv: r.viewUV, pct: pct(r.viewUV), color: '#409eff', conv: '' },
+    { label: '点击报名', uv: r.clickApplyUV, pct: pct(r.clickApplyUV), color: '#67c23a', conv: scope.clickRatePct },
+    { label: '提交成功', uv: r.submitSuccessUV, pct: pct(r.submitSuccessUV), color: '#85ce61', conv: scope.submitRatePct },
+    { label: '提交失败', uv: r.submitFailedUV, pct: pct(r.submitFailedUV), color: '#f56c6c', conv: scope.failRatePct },
+  ]
+})
 
 function onBack(): void {
   router.push('/activities')
@@ -32,6 +47,21 @@ function onBack(): void {
     />
 
     <template v-if="scope.hasData && scope.response">
+      <!-- 转化漏斗（纯 CSS 条，按 UV 占比递减） -->
+      <el-card shadow="never" class="funnel__chart">
+        <template #header>转化漏斗</template>
+        <div v-for="b in bars" :key="b.label" class="funnel__bar-row">
+          <span class="funnel__bar-label">{{ b.label }} UV</span>
+          <div class="funnel__bar-track">
+            <div class="funnel__bar-fill" :style="{ width: b.pct + '%', background: b.color }" />
+          </div>
+          <span class="funnel__bar-meta">
+            <b>{{ b.uv }}</b>
+            <em v-if="b.conv">{{ b.conv }}</em>
+          </span>
+        </div>
+      </el-card>
+
       <!-- 四个 UV 数字 -->
       <div class="funnel__stats">
         <el-card shadow="never" class="funnel__stat">
@@ -96,6 +126,51 @@ function onBack(): void {
   grid-template-columns: repeat(4, 1fr);
   gap: 12px;
   margin-bottom: 16px;
+}
+.funnel__chart {
+  margin-bottom: 16px;
+  max-width: 720px;
+}
+.funnel__bar-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+}
+.funnel__bar-label {
+  width: 84px;
+  flex-shrink: 0;
+  color: #606266;
+  font-size: 13px;
+  text-align: right;
+}
+.funnel__bar-track {
+  flex: 1;
+  height: 22px;
+  background: #f0f2f5;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.funnel__bar-fill {
+  height: 100%;
+  border-radius: 4px;
+  min-width: 2px;
+  transition: width 0.3s ease;
+}
+.funnel__bar-meta {
+  width: 130px;
+  flex-shrink: 0;
+  font-size: 13px;
+  color: #303133;
+}
+.funnel__bar-meta b {
+  font-weight: 700;
+}
+.funnel__bar-meta em {
+  margin-left: 8px;
+  font-style: normal;
+  color: #909399;
+  font-size: 12px;
 }
 .funnel__reasons {
   max-width: 640px;
