@@ -49,6 +49,17 @@ scope.activityId = (route.params.id as string | undefined) ?? null
 
 运行时已验证（混合 schema 活动）：当前组含全部字段列、历史组只含历史字段列（如删/改字段后历史组不显示新列），标签「当前 schema / 历史 schema #2」正确。
 
+## 第三个 scope 页：funnel（漏斗分析，Step 10）
+
+沿用范式，新增 **`$setInterval` 周期刷新**（库基础方法）：
+
+- `enter()` 内 `this.$setInterval(() => this.refresh(), 30000)`（SPEC §6.2）；**离开/销毁时库自动清理定时器**（spike E 组已验），无需手动 clear。
+- `loadFunnel` 走 loadedId 防重复护栏（首次）；`refresh` 强制重拉、自动刷新失败**静默**不打断浏览。
+- 转化率 server 已算（0–1 浮点），scope getter 仅转百分比字符串展示；UV 四数字 + 失败原因 Top5 直接用 server 字段（数字+百分比，不做复杂图表，§12.1）。
+- **埋点流水 tab 本刀 defer**：需 server 补 `GET /admin/activities/:id/tracks`（§4.1 未实现，属契约新增）；funnel 数字页不依赖它。tracks 若做，作为 funnel tab 复用本 scope，**不新增独立 scope**（§20.7）。
+
+至此 admin 三个 scope 页（edit/applications/funnel）+ 列表页齐活，范式一致。
+
 ## 文件落点
 
 - `admin/src/scopes/activity-edit.scope.ts` —— scope 定义 + 校验/规整纯函数。

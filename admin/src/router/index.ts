@@ -21,5 +21,10 @@ export const router = createRouter({
       name: 'applications',
       component: () => import('@/pages/applications/index.vue'),
     },
+    {
+      path: '/funnel/:activityId',
+      name: 'funnel',
+      component: () => import('@/pages/funnel/index.vue'),
+    },
   ],
 })

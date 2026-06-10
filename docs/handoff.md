@@ -17,12 +17,12 @@
 | **9** | **漏斗聚合接口 GET /api/admin/activities/:id/funnel** | ✅ 完成（server 端） |
 | **7** | **admin 活动列表页 + admin 脚手架** | ✅ 完成（第一刀） |
 | **6** | **admin 活动编辑页（useActivityEditScope，首个 scope 页）** | ✅ 完成 |
-| **8** | **admin 报名记录页（useApplicationsScope，按 snapshot 分组）** | ✅ **本轮完成（含 server 接口）** |
-| 10 | admin 漏斗页 + 埋点流水 | ❌ 下一刀（useFunnelScope，接口已就绪） |
+| **8** | **admin 报名记录页（useApplicationsScope，按 snapshot 分组）** | ✅ 完成（含 server 接口） |
+| **10** | **admin 漏斗页（useFunnelScope，仅数字）** | ✅ **本轮完成（流水 tab defer）** |
 | 11 | 基础设施补丁（userId / 防重复 / 分页） | ◻ 部分（miniapp 内已有 userId/track/request） |
 | 12–13 | docs/schema.md / README / 截图 / 架构图 | ◻ README 已重写，schema.md 待补 |
 
-**当前结论**：server API 面 100% 完整（applications 列表接口本轮补齐）；admin 已有脚手架 + 列表 + 编辑页 + **报名记录页（第二个 scope 页，按 snapshot 分组渲染，范式见 `docs/admin-scope.md`）**。剩 admin 漏斗页（step 10，funnel 接口早已就绪）即 admin 四页齐。
+**当前结论**：server API 面 100% 完整；**admin 四页齐活**（列表 + 编辑 + 报名记录 + 漏斗），三个 scope 页（edit/applications/funnel）范式一致，见 `docs/admin-scope.md`。主线开发功能基本收口，剩**埋点流水 tab（需 server 补 tracks 接口）** 与 **docs/README 收尾（step 12–13）**。
 
 ## ⚠️ 环境前提（必读，否则 admin build 失败）
 - **admin 也依赖本地 npm link / junction 接入 vue-page-scope**（symlink → `D:/VSCode/vue-page-scope`），**不写进 package.json**（与 miniapp 一致）。新克隆 / 换机需手动重建链接，否则 `cd admin && npm run build` 报找不到 `vue-page-scope`。
@@ -68,12 +68,17 @@
 - 云部署后置：不做域名/HTTPS/CI/CD/DB 迁移（见 decisions「云部署后置」）。
 - vue-page-scope 经本地 link/junction → `D:/VSCode/vue-page-scope`（miniapp + admin 均用，不入 package.json）。
 
-## 下一步：Step 10 admin 漏斗页（admin 最后一页）
-- `useFunnelScope`（第三个 scope 页，复用 `docs/admin-scope.md` 范式）。**funnel 接口 `GET /admin/activities/:id/funnel` 早已就绪（`2ccb515`）**，本步纯 admin 前端，无需动 server。
-- SPEC §8.1 / §6.2：四个数字（viewUV/clickApplyUV/submitSuccessUV/submitFailedUV）+ 两个转化率 + 失败原因 Top5 + 引导文案；漏斗用数字+百分比即可（§12.1 不做复杂图表）。
-- 埋点流水作为 funnel 的 tab 或复用 useFunnelScope，**不新增独立 scope**（§20.7）；tracks 流水需 server 补 `GET /admin/activities/:id/tracks`（§4.1 未实现，属契约新增）——若本步只做漏斗数字、暂不做流水 tab，则无需动 server，建议开工时先确认是否含流水。
-- 列表页「漏斗」按钮接真路由（当前占位）。
-- 边界：不碰复杂图表、不新增多余 scope、三端类型同步。
+**Step 10（admin 漏斗页，本轮完成）**
+- `src/scopes/funnel.scope.ts`（第三个 scope 页）+ `src/pages/funnel/index.vue`；消费已就绪 funnel 接口（`2ccb515`），无 server 改动。
+- 4 个 UV 数字 + 三转化率(百分比) + 失败原因 Top5 + 引导文案；`enter` 内 `$setInterval(refresh, 30s)`（离开自动清理）。
+- 路由 `/funnel/:activityId`；列表「漏斗」接真路由（list 页三按钮全部接通，移除占位 todo）。
+- ✅ 运行时冒烟（四类字段联调活动）：页面数字/百分比/失败原因 Top5 与 curl 完全一致，列表漏斗按钮导航正常，控制台零错误。
+- 范式见 `docs/admin-scope.md`「第三个 scope 页」节；**埋点流水 tab defer**（需 server 补 tracks 接口）。
 
-## 其他候选
-- docs/schema.md 补全（step 12）：低风险纯文档，可穿插。
+## 下一步候选（主线功能基本收口，按优先级）
+1. **埋点流水 tab（step 10 余项）** —— 需先 server 补 `GET /admin/activities/:id/tracks`（§4.1 未实现，**契约新增 → 命中暂停清单，开工先评审定契约**）；前端作为 funnel 页 tab 复用 useFunnelScope，**不新增 scope**（§20.7）。
+2. **docs/schema.md 补全（step 12）** —— 低风险纯文档（核心类型 / 协议版本 / 字段扩展规范 / 向后兼容规则 / options 顺序语义，见 §10.2）。
+3. **README / 截图 / 架构图收尾（step 13）** —— README 已重写，补截图与架构图即可。
+4. 基础设施补丁（step 11）：admin applications/funnel 暂未做分页 UI；miniapp 已有 userId/防重复/request，按缺口补。
+
+推荐：流水 tab 或 docs 收尾二选一；流水 tab 需先评审 server 契约。

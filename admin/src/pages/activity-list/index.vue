@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { ElMessage } from 'element-plus'
 import { useRouter } from 'vue-router'
 import { useActivityList } from './useActivityList'
 import type { ActivityStatus } from '@/types/activity'
@@ -16,6 +15,9 @@ function goEdit(id: string): void {
 function goApplications(id: string): void {
   router.push(`/applications/${id}`)
 }
+function goFunnel(id: string): void {
+  router.push(`/funnel/${id}`)
+}
 
 const STATUS_META: Record<ActivityStatus, { label: string; type: 'info' | 'success' | 'warning' }> =
   {
@@ -27,11 +29,6 @@ const STATUS_META: Record<ActivityStatus, { label: string; type: 'info' | 'succe
 function formatTime(iso: string): string {
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('zh-CN')
-}
-
-// applications / funnel 页随后续增量（step 8/10）落地，当前仅占位提示，不接死路由。
-function todo(feature: string): void {
-  ElMessage.info(`「${feature}」将在后续增量上线`)
 }
 </script>
 
@@ -74,7 +71,7 @@ function todo(feature: string): void {
         <template #default="{ row }">
           <el-button link type="primary" @click="goEdit(row.id)">编辑</el-button>
           <el-button link type="primary" @click="goApplications(row.id)">报名</el-button>
-          <el-button link type="primary" @click="todo(`漏斗 ${row.title}`)">漏斗</el-button>
+          <el-button link type="primary" @click="goFunnel(row.id)">漏斗</el-button>
         </template>
       </el-table-column>
       <template #empty>暂无活动</template>
