@@ -60,13 +60,7 @@
 - 第一段 server 接口 `5efed94`：`GET /admin/activities/:id/applications`，envelope `{total,limit,offset,currentSchemaHash,items}`，server 解析 formData/fieldsSnapshot 为对象，每条带自己 snapshot/hash，currentSchemaHash 由 server 算（§20.3），分页 limit(≤200)/offset。契约经评审确认（CC 本地拍板，未走 Codex）；决策见 decisions「Step 8 契约」节。
 - 第二段 admin 页：`src/scopes/applications.scope.ts`（第二个 scope 页）+ `src/pages/applications/index.vue`；按 schemaHash 分组、表头取各组 snapshot、当前/历史标记；路由 `/applications/:activityId`；列表「报名」接真路由。范式见 `docs/admin-scope.md`「第二个 scope 页」节。
 - ✅ 运行时冒烟：造混合 schema 活动（先报名 schema A→改字段→再报名 schema B）→ 页面渲染**两组**「当前 schema / 历史 schema #2」，**历史组不显示新增列**（§3.2 硬约束坐实），列表报名按钮导航正常，控制台零错误。
-- dev.db 残留测试活动「Step8分组验证」(cmq7k0r11…) + 2 条报名（无 delete 接口、gitignore，未清）。
-
-## 锁死的决策（别重开）
-- SPEC 不重设计，Step 1–5 不重开。
-- D-4 keyed instance / 并发多实例：继续 deferred，别偷偷做。
-- 云部署后置：不做域名/HTTPS/CI/CD/DB 迁移（见 decisions「云部署后置」）。
-- vue-page-scope 经本地 link/junction → `D:/VSCode/vue-page-scope`（miniapp + admin 均用，不入 package.json）。
+- dev.db 测试活动「Step8分组验证」：旧的那条因 curl 中文编码损坏（乱码），已删除并用 UTF-8 文件重建为 `cmq7nddie…`（混合 schema：当前组 李四+email / 历史组 张三）。
 
 **Step 10（admin 漏斗页，本轮完成）**
 - `src/scopes/funnel.scope.ts`（第三个 scope 页）+ `src/pages/funnel/index.vue`；消费已就绪 funnel 接口（`2ccb515`），无 server 改动。
@@ -75,10 +69,25 @@
 - ✅ 运行时冒烟（四类字段联调活动）：页面数字/百分比/失败原因 Top5 与 curl 完全一致，列表漏斗按钮导航正常，控制台零错误。
 - 范式见 `docs/admin-scope.md`「第三个 scope 页」节；**埋点流水 tab defer**（需 server 补 tracks 接口）。
 
-## 下一步候选（主线功能基本收口，按优先级）
-1. **埋点流水 tab（step 10 余项）** —— 需先 server 补 `GET /admin/activities/:id/tracks`（§4.1 未实现，**契约新增 → 命中暂停清单，开工先评审定契约**）；前端作为 funnel 页 tab 复用 useFunnelScope，**不新增 scope**（§20.7）。
-2. **docs/schema.md 补全（step 12）** —— 低风险纯文档（核心类型 / 协议版本 / 字段扩展规范 / 向后兼容规则 / options 顺序语义，见 §10.2）。
-3. **README / 截图 / 架构图收尾（step 13）** —— README 已重写，补截图与架构图即可。
-4. 基础设施补丁（step 11）：admin applications/funnel 暂未做分页 UI；miniapp 已有 userId/防重复/request，按缺口补。
+**本轮收尾（乱码修复 + docs）**
+- 修乱码：删损坏测试活动 + UTF-8 重建（见上 Step 8 备注）。根因＝Bash 工具传中文给 `curl -d` 损坏字节；**今后造数据走 UTF-8 文件 + `--data-binary @file` 或走 UI**。
+- `docs/schema.md`：已存在且完整（上个会话写），本轮**修正一处 doc/impl 漂移**——§5.2/§2 原将 `label`/`placeholder` 改动列为 soft change（hash 不变），与 `schema-hash.ts` 实现不符（实测改 label/placeholder 均产生新 hash）。按红线 8 同步方向＝改文档对齐实现（算法是 §20.3 硬约束，不动）。
 
-推荐：流水 tab 或 docs 收尾二选一；流水 tab 需先评审 server 契约。
+## 🔒 已锁契约（待 Codex 二审后实现）：tracks 流水接口
+> 用户决定：tracks 契约**走 Codex 二审**，本轮只锁不实现。下次开工先把下面契约交 Codex 二审，过审再落。
+```ts
+// GET /api/admin/activities/:id/tracks?limit=50&offset=0
+interface TrackRecord { id; mockUserId; eventType:'view'|'click_apply'|'submit_success'|'submit_failed'; payload: Record<string,unknown>|null; createdAt }
+interface TracksResponse { total; limit; offset; items: TrackRecord[] }  // createdAt desc
+```
+- 对齐 applications 风格：分页默认 50/0（limit≤200）、payload 解析为对象、活动不存在 404、**不做 eventType 筛选**。
+- admin 侧：流水作为 **funnel 页 tab，复用 `useFunnelScope`**（扩 loadEvents/eventList），**不新增 scope**（§20.7）。
+
+## ⚠️ 待办：README 过期叙事（命中暂停清单，需用户定）
+- README `## 10. admin 是「已设计未实现」` 整节**已过期**——admin 四页齐活了。`## 3. 当前实现状态` 也可能需同步。
+- README 属对外叙事（暂停清单），未擅改。需用户确认后更新（建议：改 §10 为「admin 已实现四页」，§3 状态刷新，并补架构图/数据流 + 截图）。
+
+## 下一步候选
+1. **README 过期叙事修正**（见上）——需用户确认（对外叙事）。
+2. **tracks 流水 tab**——契约已锁，先交 Codex 二审，过审再实现（server 接口 + funnel tab）。
+3. README 截图 + 架构图（step 13）；基础设施补丁（step 11，分页 UI 等）。

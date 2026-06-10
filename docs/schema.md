@@ -60,7 +60,7 @@ export interface ActivityConfig {
 **field `key` 锚点语义**：
 
 - `key` 是**数据语义锚点**，不是展示文案。`formData` 按 `key` 绑值，历史记录按 `fieldsSnapshotJson` 解释每个 `key` 的含义。
-- `label` / `placeholder` 是**展示层**文案，改它们不改变数据语义（见 §5.2 soft change）。
+- `label` / `placeholder` 是**展示层**文案，不影响 `formData` 的数据锚点（`key` 才是）；**但它们仍参与 schemaHash，改动会产生新 hash（hard change，见 §5.1）**。
 - 因此 `key` 一旦上线不可随意改：改 `key` = 旧数据的值失去锚点（属 §5.1 hard change）。
 
 ---
@@ -124,12 +124,19 @@ reason 出现在三个位置，**带不带 reason、进不进漏斗各不相同*
 - 改字段顺序（fields 原序参与 hash）
 - 改 `options` 顺序 / option value（见 5.3）
 - 改 `required`（准入约束变）
+- 改 `label` / 增删改 `placeholder`（**虽属展示文案，但参与 hash**：§3.3 算法纳入除 undefined/null 外的所有字段键）
 
-### 5.2 soft change（仅展示层 → 不改 hash）
+### 5.2 不改 hash 的情形（仅规范化等价，非真实编辑）
 
-仅改**展示文案、不动数据语义**的改动是 soft，hash 不变，前后记录仍同组：
+只有被 canonical **归一抹平**的差异不产生新 hash——这些不是"运营的编辑"，而是书写 / 序列化层面的等价：
 
-- `label` / `placeholder` / help text 等非语义展示文案
+- field 对象内**键的书写顺序**不同（§3 要素 2：键字典序归一）
+- `placeholder: undefined` ↔ 不写该键（§3 要素 4：undefined / null 省略）
+
+> ⚠️ **改 `label` / `placeholder` 文案会产生新 hash（属 §5.1 hard change），不是 soft change。**
+> hash 算法（§3.3）纳入除 undefined/null 外的所有字段键，label/placeholder 也在内。
+> v0.1 取"语义稳定优先"：宁可文案改动多分一组，也不让历史报名被新文案覆盖解释。
+> （注：早期版本曾误将 label/placeholder 列为 soft change，与 `schema-hash.ts` 实现不符，已据实现修正。）
 
 ### 5.3 options order semantics
 
