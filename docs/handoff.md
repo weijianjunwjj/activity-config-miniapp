@@ -76,7 +76,9 @@
 ## ✅ tracks 流水接口（Codex 二审通过 → server 已实现）
 - Codex 二审结论：方向可实施，补锁三处细节（已全部采纳）：①orderBy `[{createdAt:desc},{id:desc}]` 稳定 tiebreak；②payload 防御解析（null/非法/数组/非对象→null）；③返回类型写全。
 - server 已落地 `GET /api/admin/activities/:id/tracks`：`server/src/track/admin-tracks.{service,controller,types}.ts` + `dto/list-tracks-query.dto.ts` + spec（8 suites/59 tests）。真实 curl：total 12 / desc / payload 解析 / 404 / limit=201→400。决策见 decisions「tracks 流水接口契约」节。
-- **待做：admin funnel 页流水 tab**——`el-tabs` 加「埋点流水」tab，扩 `useFunnelScope` 加**独立 events 状态**（eventsLoading/total/limit/offset + loadEvents + 分页），不与漏斗 30s 刷新阻塞、**不新增 scope**（§20.7）。
+- ✅ admin funnel 页流水 tab 已落地：`el-tabs`（漏斗 / 埋点流水），扩 `useFunnelScope` 加**独立 events 状态**（events/eventsTotal/eventsLoading/eventsOffset + loadEvents + ensureEvents 懒加载），分页 el-pagination（页大小 20），**不新增 scope**（§20.7）、不与漏斗 30s 刷新阻塞。
+- ✅ 运行时冒烟：切流水 tab 懒加载 12 条（时间倒序、事件标签、payload/—、Total 12），切回漏斗 tab 内容完好，控制台零错误。
+- **Step 10 至此完整收口；admin 四页 + 流水 tab 全部完成。**
 
 ## ⚠️ 待办：README 过期叙事（命中暂停清单，需用户定）
 - README `## 10. admin 是「已设计未实现」` 整节**已过期**——admin 四页齐活了。`## 3. 当前实现状态` 也可能需同步。

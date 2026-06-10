@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useFunnelScope } from '@/scopes/funnel.scope'
+import { EVENTS_PAGE, useFunnelScope } from '@/scopes/funnel.scope'
+import type { TrackEventType } from '@/types/track'
 
 const route = useRoute()
 const router = useRouter()
 
 const scope = useFunnelScope()
 scope.activityId = (route.params.activityId as string | undefined) ?? null
+
+const activeTab = ref<'funnel' | 'tracks'>('funnel')
 
 // 纯 CSS 转化条：条宽按各 UV 占「最大 UV」的比例（无图表库，仍属数字+百分比，§12.1）。
 const bars = computed(() => {
@@ -23,32 +26,68 @@ const bars = computed(() => {
   ]
 })
 
+const EVENT_META: Record<TrackEventType, { label: string; type: 'info' | 'primary' | 'success' | 'danger' }> = {
+  view: { label: '浏览', type: 'info' },
+  click_apply: { label: '点击报名', type: 'primary' },
+  submit_success: { label: '提交成功', type: 'success' },
+  submit_failed: { label: '提交失败', type: 'danger' },
+}
+
+const eventsPage = computed(() => Math.floor(scope.eventsOffset / EVENTS_PAGE) + 1)
+
+function eventMeta(t: string): { label: string; type: 'info' | 'primary' | 'success' | 'danger' } {
+  return EVENT_META[t as TrackEventType] ?? EVENT_META.view
+}
+
+function formatTime(iso: string): string {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('zh-CN')
+}
+function payloadText(payload: Record<string, unknown> | null): string {
+  return payload ? JSON.stringify(payload) : '—'
+}
+
+function onTabChange(name: string | number): void {
+  // 切到流水 tab 时懒加载（首次才拉）
+  if (name === 'tracks') scope.ensureEvents()
+}
+function onRefresh(): void {
+  // 按当前 tab 刷新：流水重拉当前页，漏斗重拉数字
+  if (activeTab.value === 'tracks') void scope.loadEvents(scope.eventsOffset)
+  else void scope.refresh()
+}
+function onEventsPage(page: number): void {
+  void scope.loadEvents((page - 1) * EVENTS_PAGE)
+}
 function onBack(): void {
   router.push('/activities')
 }
 </script>
 
 <template>
-  <div v-loading="scope.loading" class="funnel">
+  <div class="funnel">
     <div class="funnel__bar">
       <h2 class="funnel__title">漏斗分析</h2>
       <div class="funnel__actions">
-        <el-button @click="scope.refresh()">刷新</el-button>
+        <el-button @click="onRefresh">刷新</el-button>
         <el-button @click="onBack">返回</el-button>
       </div>
     </div>
 
-    <el-alert
-      class="funnel__hint"
-      type="info"
-      :closable="false"
-      show-icon
-      title="漏斗回答「哪里掉人」：UV 按 mockUserId 去重，每个 eventType 单独计数；转化率为相邻环节 UV 比值，自动每 30s 刷新。"
-    />
+    <el-tabs v-model="activeTab" @tab-change="onTabChange">
+      <el-tab-pane label="漏斗" name="funnel">
+        <div v-loading="scope.loading">
+          <el-alert
+            class="funnel__hint"
+            type="info"
+            :closable="false"
+            show-icon
+            title="漏斗回答「哪里掉人」：UV 按 mockUserId 去重，每个 eventType 单独计数；转化率为相邻环节 UV 比值，自动每 30s 刷新。"
+          />
 
-    <template v-if="scope.hasData && scope.response">
-      <!-- 顶部 KPI 数字卡 -->
-      <div class="funnel__stats">
+          <template v-if="scope.hasData && scope.response">
+            <!-- 顶部 KPI 数字卡 -->
+            <div class="funnel__stats">
         <el-card shadow="never" class="funnel__stat">
           <div class="funnel__stat-num">{{ scope.response.viewUV }}</div>
           <div class="funnel__stat-label">浏览 UV</div>
@@ -99,9 +138,43 @@ function onBack(): void {
           </el-table>
         </el-card>
       </div>
-    </template>
+          </template>
 
-    <el-empty v-else-if="!scope.loading" description="暂无漏斗数据" />
+          <el-empty v-else-if="!scope.loading" description="暂无漏斗数据" />
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="埋点流水" name="tracks">
+        <div v-loading="scope.eventsLoading">
+          <el-table :data="scope.events" border stripe size="small">
+            <el-table-column label="时间" width="190">
+              <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+            </el-table-column>
+            <el-table-column label="事件" width="120">
+              <template #default="{ row }">
+                <el-tag :type="eventMeta(row.eventType).type" size="small">
+                  {{ eventMeta(row.eventType).label }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="用户" width="160" prop="mockUserId" show-overflow-tooltip />
+            <el-table-column label="内容 (payload)">
+              <template #default="{ row }">{{ payloadText(row.payload) }}</template>
+            </el-table-column>
+            <template #empty>暂无埋点</template>
+          </el-table>
+          <div class="funnel__pager">
+            <el-pagination
+              layout="prev, pager, next, total"
+              :total="scope.eventsTotal"
+              :page-size="EVENTS_PAGE"
+              :current-page="eventsPage"
+              @current-change="onEventsPage"
+            />
+          </div>
+        </div>
+      </el-tab-pane>
+    </el-tabs>
   </div>
 </template>
 
@@ -201,5 +274,10 @@ function onBack(): void {
   margin-top: 6px;
   color: #409eff;
   font-size: 12px;
+}
+.funnel__pager {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
 }
 </style>
