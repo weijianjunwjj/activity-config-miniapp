@@ -71,6 +71,10 @@
 
 - **arch-lint 仍排除 admin 段（沿用现状）** — 是什么：`scripts/arch-lint.mjs` 的 `EXCLUDED_SEGMENTS` 仍含 `admin`，本增量不把 admin 纳入架构红线检查。为什么：admin 红线规则（page-scope 接入范围、禁止扩张 scope 等）应在 admin 业务页成形后再设计，提前纳入会对纯脚手架空跑。牺牲了：admin 代码暂不受 arch-lint 覆盖，纳入与否列为后续独立决策。
 
+## 决策原文 (SPEC §10.1) — Step 8 报名记录列表接口契约
+
+- **`GET /admin/activities/:id/applications` envelope 带 currentSchemaHash，server 解析为对象** — 是什么：响应 `{ total, limit, offset, currentSchemaHash, items[] }`；每条 item 含 `formData`/`fieldsSnapshot`（server 解析自 JSON，snapshot 保留原序）/`schemaHash`/`mockUserId`/`createdAt`；`currentSchemaHash` 是活动当前 fieldsJson 的 canonical hash；分页 `limit`(默认50,≤200)/`offset`(默认0)；活动不存在 → 404。为什么：schemaHash 只能 server 算（§20.3/决策#10），把当前 hash 放进 envelope 让 client 标「当前/历史 schema」只做字符串比对、且省一次活动详情请求；解析为对象与活动列表接口风格一致；分组本身交 client scope（§6.2），server 只给扁平记录 + 当前 hash。牺牲了：applications 读接口与 schema-hash 逻辑耦合（每次列表要算一次当前活动 hash），换取 client 端零 hash 逻辑、不重复 canonical 规则。
+
 ## 决策原文 (SPEC §10.1) — 护栏门禁
 
 - **护栏停在检测层（半门禁）** — 是什么：AI 护栏只落检测层（`arch-lint` 可跑、能抓违规、违规 exit 1），未落强制层（无 git hook、无 CI 自动触发）；触发靠 CC 工作流规程（见 `ai-collab-rules.md`）+ 人工，非机械拦截。为什么：强制层（husky 本地 hook / GitHub Actions）要么新增依赖、要么从零搭 CI 基建，属架构性决策点，按项目硬约束须停下交用户定，不在护栏 MVP 范围内；且本项目提交结构（用户拍板 + CC 主施工 + Codex 二审）下"改完跑 lint"已可由工作流规程覆盖，强制层边际收益偏低。牺牲了：lint 不会在 commit/push 时自动拦截，违规可被绕过——现状只要不跑 lint 即可绕，即便日后加 pre-commit hook 也能用 `--no-verify` 跳过；换取零新增依赖、不改工程结构、不踩架构决策红线，升全门禁路径（pre-commit 快反馈 / CI 主干强制）留作独立决策、与护栏 MVP 解耦。
