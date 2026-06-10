@@ -148,7 +148,29 @@ admin 已落地四页（独立 Vue3 + Vite + Element Plus 工程）：
 - **报名记录** `useApplicationsScope` — **按每条 `fieldsSnapshotJson` 渲染**、按 `schemaHash` 分组，标注「当前 / 历史 schema」，历史数据不被新 schema 串味。
 - **漏斗分析** `useFunnelScope` — 四个 UV 数字 + 三转化率 + 失败原因 Top5，30s 周期刷新。
 
-后三页是自研 `vue-page-scope` 的接入样板，接入范式（路由参数注入、防重复加载、router-view key 隔离等）见 [`docs/admin-scope.md`](docs/admin-scope.md)。埋点流水 tab 待补（需 server `tracks` 接口，契约已锁、待二审）。
+后三页是自研 `vue-page-scope` 的接入样板，接入范式（路由参数注入、防重复加载、router-view key 隔离等）见 [`docs/admin-scope.md`](docs/admin-scope.md)。漏斗页另含「埋点流水」tab（复用 `useFunnelScope`、不新增 scope），server `tracks` 接口经 Codex 二审通过后落地。
+
+### 页面截图
+
+**报名记录 · schema 快照分组**（核心价值）—— 同一活动改字段后，历史报名按各自 snapshot 渲染：当前 schema 组有「邮箱」列、历史 schema 组没有，互不串味。
+
+![报名记录 - schema 快照分组](docs/images/applications-schema-groups.png)
+
+**漏斗分析** —— UV 漏斗 + 纯 CSS 转化条 + 失败原因 Top5（数字 + 百分比，不引图表库）。
+
+![漏斗分析](docs/images/funnel.png)
+
+**埋点流水** —— 漏斗页的「埋点流水」tab：事件时间线 + payload，按事件类型着色。
+
+![埋点流水](docs/images/funnel-tracks.png)
+
+**活动编辑 · schema 配置** —— 字段 key / label / type / required / options 配置，是 schema-driven 链路的源头。
+
+![活动编辑 - 字段配置](docs/images/activity-edit.png)
+
+**活动列表** —— 后台总览，状态标签 + 各页入口。
+
+![活动列表](docs/images/activity-list.png)
 
 ## 11. 本地启动
 
