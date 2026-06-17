@@ -61,7 +61,7 @@ export const useApplicationsScope = definePageScope('applications', {
       let histNo = hasCurrent ? 2 : 1
       return groups.map((g) => ({
         ...g,
-        label: g.isCurrent ? '当前 schema' : `历史 schema #${histNo++}`,
+        label: g.isCurrent ? '当前版本' : `历史版本 #${histNo++}`,
       }))
     },
   },

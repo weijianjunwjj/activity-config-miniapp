@@ -61,4 +61,17 @@ export class ActivityService {
     if (!row || row.status === 'draft') throw new NotFoundException('activity not found')
     return toDomain(row)
   }
+
+  // demo convenience（v0.1.1）：无 activityId 时的本地演示 / 作品展示兜底入口。
+  // 固定规则：返回 updatedAt desc 最新的 online 活动；draft 永不暴露、offline 不作为 default；
+  // 没有 online 活动 → 404（小程序展示「暂无上线活动」）。
+  // 真实入口仍是后台复制小程序路径 / 分享链接 / 扫码，本接口不承载真实业务语义。
+  async getDefaultOnline(): Promise<ActivityConfig> {
+    const row = await this.prisma.activity.findFirst({
+      where: { status: 'online' },
+      orderBy: { updatedAt: 'desc' },
+    })
+    if (!row) throw new NotFoundException('no online activity')
+    return toDomain(row)
+  }
 }
