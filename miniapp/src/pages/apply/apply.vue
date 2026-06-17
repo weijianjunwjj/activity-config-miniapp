@@ -30,7 +30,7 @@ const requiredCount = computed(() => cfg.value?.fields?.filter((f) => f.required
     </view>
 
     <!-- 已结束 -->
-    <view v-else-if="cfg.status === 'offline'" class="center">
+    <view v-else-if="cfg?.status === 'offline'" class="center">
       <view class="empty">
         <text class="empty__icon">🔒</text>
         <text class="empty__title">活动已结束</text>
