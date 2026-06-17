@@ -50,19 +50,26 @@ const groupsView = computed(() =>
 </script>
 
 <template>
-  <div v-loading="scope.loading" class="apps">
-    <div class="apps__bar">
+  <div v-loading="scope.loading" class="page-wrap">
+    <div class="ph">
       <div>
-        <h2 class="apps__title">报名记录</h2>
-        <div class="apps__sub">每条记录按提交时的字段快照渲染，改字段不影响历史数据解释</div>
+        <div class="ph__eyebrow">APPLICATION RECORDS</div>
+        <div class="ph__title">
+          报名记录
+          <el-tag size="small" effect="dark" type="info">共 {{ scope.total }} 条</el-tag>
+        </div>
+        <div class="ph__desc">每条记录按提交时的字段快照渲染，改字段不影响历史数据的解释</div>
       </div>
-      <div class="apps__actions">
-        <span class="apps__total">共 {{ scope.total }} 条</span>
+      <div class="ph__actions">
         <el-button @click="onBack">返回</el-button>
       </div>
     </div>
 
-    <el-empty v-if="!scope.loading && scope.total === 0" description="暂无报名记录" />
+    <el-empty
+      v-if="!scope.loading && scope.total === 0"
+      class="apps-empty"
+      description="暂无报名记录"
+    />
 
     <el-alert
       v-if="scope.total > 50"
@@ -123,47 +130,22 @@ const groupsView = computed(() =>
 </template>
 
 <style scoped>
-.apps {
-  padding: 20px 24px 40px;
-  max-width: 1240px;
-  margin: 0 auto;
-}
-.apps__bar {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-.apps__title {
-  margin: 0;
-  font-size: 18px;
-}
-.apps__sub {
-  margin-top: 6px;
-  font-size: 12px;
-  color: #9aa3b2;
-}
-.apps__actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.apps__total {
-  color: #909399;
-  font-size: 13px;
-}
+.apps-empty,
 .apps__hint {
-  margin-bottom: 12px;
+  margin-top: 20px;
 }
 
 /* ===== schema 分组卡 ===== */
 .grp {
-  background: #fff;
-  border: 1px solid #eef0f5;
-  border-radius: 14px;
+  background: var(--d-surface);
+  border: 1px solid var(--d-border-soft);
+  border-radius: var(--d-radius);
   padding: 18px 20px;
   margin-bottom: 18px;
-  box-shadow: 0 6px 20px rgba(40, 60, 110, 0.04);
+  box-shadow: var(--d-shadow);
+}
+.grp:first-of-type {
+  margin-top: 20px;
 }
 .grp--current {
   border-color: #c8ead6;
@@ -178,7 +160,7 @@ const groupsView = computed(() =>
 .grp__hash {
   color: #aab2c0;
   font-size: 12px;
-  font-family: Consolas, monospace;
+  font-family: var(--d-mono);
 }
 .grp__count {
   color: #606266;

@@ -33,10 +33,14 @@ function formatTime(iso: string): string {
 </script>
 
 <template>
-  <div class="activity-list">
-    <div class="activity-list__bar">
-      <h2 class="activity-list__title">活动列表</h2>
-      <div class="activity-list__actions">
+  <div class="page-wrap">
+    <div class="ph">
+      <div>
+        <div class="ph__eyebrow">ACTIVITY LIST</div>
+        <div class="ph__title">活动列表</div>
+        <div class="ph__desc">配置驱动的活动总览 · 共 {{ activities.length }} 个活动</div>
+      </div>
+      <div class="ph__actions">
         <el-button :loading="loading" @click="load">刷新</el-button>
         <el-button type="primary" @click="goCreate">新建活动</el-button>
       </div>
@@ -44,56 +48,64 @@ function formatTime(iso: string): string {
 
     <el-alert
       v-if="error"
-      class="activity-list__error"
+      class="al-error"
       :title="`加载失败：${error}`"
       type="error"
       show-icon
       :closable="false"
     />
 
-    <el-table v-loading="loading" :data="activities" border stripe>
-      <el-table-column prop="title" label="标题" min-width="160" />
-      <el-table-column label="状态" width="100">
-        <template #default="{ row }">
-          <el-tag :type="STATUS_META[row.status as ActivityStatus].type">
-            {{ STATUS_META[row.status as ActivityStatus].label }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="字段数" width="90">
-        <template #default="{ row }">{{ row.fields?.length ?? 0 }}</template>
-      </el-table-column>
-      <el-table-column prop="buttonText" label="按钮文案" width="120" />
-      <el-table-column label="更新时间" width="200">
-        <template #default="{ row }">{{ formatTime(row.updatedAt) }}</template>
-      </el-table-column>
-      <el-table-column label="操作" width="240" fixed="right">
-        <template #default="{ row }">
-          <el-button link type="primary" @click="goEdit(row.id)">编辑</el-button>
-          <el-button link type="primary" @click="goApplications(row.id)">报名</el-button>
-          <el-button link type="primary" @click="goFunnel(row.id)">漏斗</el-button>
-        </template>
-      </el-table-column>
-      <template #empty>暂无活动</template>
-    </el-table>
+    <div class="dashboard-card al-tablecard">
+      <el-table v-loading="loading" :data="activities" stripe>
+        <el-table-column prop="title" label="标题" min-width="200">
+          <template #default="{ row }">
+            <span class="al-title">{{ row.title }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="100">
+          <template #default="{ row }">
+            <el-tag :type="STATUS_META[row.status as ActivityStatus].type" effect="light">
+              {{ STATUS_META[row.status as ActivityStatus].label }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="字段数" width="90">
+          <template #default="{ row }">{{ row.fields?.length ?? 0 }}</template>
+        </el-table-column>
+        <el-table-column prop="buttonText" label="按钮文案" width="130" />
+        <el-table-column label="更新时间" width="200">
+          <template #default="{ row }">
+            <span class="al-time">{{ formatTime(row.updatedAt) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="220" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="goEdit(row.id)">编辑</el-button>
+            <el-button link type="primary" @click="goApplications(row.id)">报名</el-button>
+            <el-button link type="primary" @click="goFunnel(row.id)">漏斗</el-button>
+          </template>
+        </el-table-column>
+        <template #empty>暂无活动</template>
+      </el-table>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.activity-list {
-  padding: 16px;
+.al-error {
+  margin: 16px 0 0;
 }
-.activity-list__bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
+.al-tablecard {
+  margin-top: 20px;
+  padding: 6px;
+  overflow: hidden;
 }
-.activity-list__title {
-  margin: 0;
-  font-size: 16px;
+.al-title {
+  font-weight: 600;
+  color: var(--d-text);
 }
-.activity-list__error {
-  margin-bottom: 12px;
+.al-time {
+  color: var(--d-muted);
+  font-size: 12px;
 }
 </style>

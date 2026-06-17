@@ -1,0 +1,204 @@
+/* ============================================================
+ * admin 设计系统（v0.1.1 展示补丁）
+ * 浅科技灰主题 + dashboard 卡片 + SaaS 控制台 Hero + 系统状态面板。
+ * 统一令牌 + Element Plus 变量覆盖，逐页复用，保证一致观感。
+ * ============================================================ */
+
+:root {
+  /* —— palette —— */
+  --d-bg: #f3f5fb;
+  --d-bg-grad: linear-gradient(180deg, #f6f8fd 0%, #eef1f8 100%);
+  --d-surface: #ffffff;
+  --d-surface-2: #f7f9fc;
+  --d-border: #e6e9f1;
+  --d-border-soft: #eef0f5;
+  --d-text: #232734;
+  --d-text-2: #5a6275;
+  --d-muted: #98a1b3;
+  --d-accent: #4f6ef7;
+  --d-accent-soft: #eef1ff;
+  --d-ok: #2f9e63;
+  --d-radius: 14px;
+  --d-radius-sm: 10px;
+  --d-shadow: 0 6px 22px rgba(38, 52, 96, 0.06);
+  --d-shadow-hover: 0 10px 28px rgba(38, 52, 96, 0.1);
+  --d-hero: linear-gradient(118deg, #1e2347 0%, #2b3466 58%, #3a3f7c 100%);
+  --d-mono: 'JetBrains Mono', 'Cascadia Code', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+
+  /* —— Element Plus 统一 —— */
+  --el-color-primary: #4f6ef7;
+  --el-color-primary-light-3: #7d92f7;
+  --el-color-primary-light-5: #a9b8fa;
+  --el-color-primary-light-7: #d3dbfc;
+  --el-color-primary-light-9: #eef1ff;
+  --el-border-radius-base: 8px;
+  --el-border-radius-small: 6px;
+  --el-font-size-base: 14px;
+  --el-text-color-primary: #232734;
+  --el-text-color-regular: #5a6275;
+  --el-border-color: #e3e7ef;
+  --el-border-color-light: #e9ecf3;
+  --el-border-color-lighter: #eef0f5;
+}
+
+/* —— 全局背景 —— */
+html,
+body {
+  background: var(--d-bg);
+}
+
+/* —— Table：数据产品观感 —— */
+.el-table {
+  --el-table-border-color: #eef0f5;
+  --el-table-header-bg-color: #f7f9fc;
+  --el-table-header-text-color: #5a6275;
+  --el-table-row-hover-bg-color: #f4f7ff;
+  --el-table-text-color: #2b2f3a;
+  font-size: 13px;
+}
+.el-table th.el-table__cell {
+  font-weight: 600;
+}
+.el-tag {
+  border-radius: 6px;
+}
+
+/* ============================================================
+ * 工具类
+ * ============================================================ */
+.mono {
+  font-family: var(--d-mono);
+}
+
+/* 页面容器 */
+.page-wrap {
+  padding: 20px 24px 40px;
+  max-width: 1240px;
+  margin: 0 auto;
+}
+
+/* dashboard 卡片（统一卡片风格） */
+.dashboard-card {
+  background: var(--d-surface);
+  border: 1px solid var(--d-border-soft);
+  border-radius: var(--d-radius);
+  box-shadow: var(--d-shadow);
+}
+.dashboard-card__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--d-border-soft);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--d-text);
+}
+.dashboard-card__head .bar {
+  width: 4px;
+  height: 15px;
+  border-radius: 2px;
+  background: var(--d-accent);
+}
+.dashboard-card__body {
+  padding: 20px;
+}
+
+/* —— Page Hero（SaaS 控制台头） —— */
+.ph {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  background: var(--d-hero);
+  border-radius: 16px;
+  padding: 22px 26px;
+  color: #fff;
+  box-shadow: 0 16px 42px rgba(26, 32, 62, 0.26);
+  position: relative;
+  overflow: hidden;
+}
+.ph::after {
+  content: '{ }';
+  position: absolute;
+  right: 18px;
+  bottom: -34px;
+  font-size: 158px;
+  font-weight: 800;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.05);
+  font-family: var(--d-mono);
+  pointer-events: none;
+}
+.ph__eyebrow {
+  font-family: var(--d-mono);
+  font-size: 12px;
+  letter-spacing: 2px;
+  color: #93a0d6;
+}
+.ph__title {
+  margin: 6px 0 0;
+  font-size: 24px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ph__desc {
+  margin-top: 7px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.66);
+}
+.ph__actions {
+  flex-shrink: 0;
+  display: flex;
+  gap: 10px;
+  position: relative;
+  z-index: 1;
+}
+/* Hero 内的按钮：暗底适配 */
+.ph__actions .el-button {
+  --el-button-bg-color: rgba(255, 255, 255, 0.1);
+  --el-button-border-color: rgba(255, 255, 255, 0.22);
+  --el-button-text-color: #eaf0ff;
+  --el-button-hover-bg-color: rgba(255, 255, 255, 0.18);
+  --el-button-hover-border-color: rgba(255, 255, 255, 0.35);
+  --el-button-hover-text-color: #fff;
+}
+.ph__actions .el-button--primary {
+  --el-button-bg-color: var(--d-accent);
+  --el-button-border-color: var(--d-accent);
+  --el-button-text-color: #fff;
+  --el-button-hover-bg-color: #6884ff;
+  --el-button-hover-border-color: #6884ff;
+}
+
+/* —— 系统状态面板（右侧 console） —— */
+.statpanel {
+  background: var(--d-surface);
+  border: 1px solid var(--d-border-soft);
+  border-radius: var(--d-radius);
+  overflow: hidden;
+  box-shadow: var(--d-shadow);
+}
+.statpanel__bar {
+  background: #1e2440;
+  color: #cdd6f4;
+  padding: 13px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.statpanel__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #4ade80;
+  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.2);
+}
+.statpanel__body {
+  padding: 18px;
+}
