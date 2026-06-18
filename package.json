@@ -3,6 +3,7 @@
   "private": true,
   "description": "极简轻根包：仅承载项目级工具脚本（arch-lint 架构红线检查）。非 monorepo——server/ 与 miniapp/ 各自独立，此处不声明 workspaces、不加任何 deps。",
   "scripts": {
-    "lint:arch": "node scripts/arch-lint.mjs"
+    "lint:arch": "node scripts/arch-lint.mjs",
+    "dev": "node scripts/dev-all.mjs"
   }
 }
