@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { ElMessage } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import { useActivityEditScope } from '@/scopes/activity-edit.scope'
 import type { ActivityField, ActivityFieldType, ActivityStatus } from '@/types/activity'
@@ -7,7 +9,6 @@ const route = useRoute()
 const router = useRouter()
 
 const scope = useActivityEditScope()
-// 路由参数注入 state（setup 同步执行，早于 auto 生命周期的 enter）。
 scope.activityId = (route.params.id as string | undefined) ?? null
 
 const STATUS_OPTIONS: Array<{ value: ActivityStatus; label: string }> = [
@@ -15,15 +16,35 @@ const STATUS_OPTIONS: Array<{ value: ActivityStatus; label: string }> = [
   { value: 'online', label: '上线' },
   { value: 'offline', label: '已结束' },
 ]
-
 const FIELD_TYPE_OPTIONS: Array<{ value: ActivityFieldType; label: string }> = [
   { value: 'input', label: '单行文本' },
   { value: 'phone', label: '手机号' },
   { value: 'select', label: '下拉选择' },
   { value: 'textarea', label: '多行文本' },
 ]
+const FIELD_TYPE_LABEL: Record<ActivityFieldType, string> = {
+  input: '单行文本',
+  phone: '手机号',
+  select: '下拉选择',
+  textarea: '多行文本',
+}
+const STATUS_META: Record<ActivityStatus, { label: string; type: 'info' | 'success' | 'warning'; desc: string }> = {
+  draft: { label: '草稿', type: 'info', desc: '草稿不会被 public 接口读取' },
+  online: { label: '上线', type: 'success', desc: '小程序可访问并报名' },
+  offline: { label: '已结束', type: 'warning', desc: '小程序可展示「已结束」，但不可报名' },
+}
 
-// select 选项以「每行一个」编辑，state 内仍存 string[]；不在录入时 trim（保存时规整）。
+const fieldCount = computed(() => scope.fields.length)
+const requiredCount = computed(() => scope.fields.filter((f) => f.required).length)
+const typeDist = computed(() => {
+  const m = new Map<ActivityFieldType, number>()
+  for (const f of scope.fields) m.set(f.type, (m.get(f.type) ?? 0) + 1)
+  return [...m.entries()].map(([type, count]) => ({ label: FIELD_TYPE_LABEL[type], count }))
+})
+
+function pad2(n: number): string {
+  return String(n + 1).padStart(2, '0')
+}
 function optionsText(field: ActivityField): string {
   return (field.options ?? []).join('\n')
 }
@@ -31,144 +52,379 @@ function setOptions(field: ActivityField, text: string): void {
   field.options = text.split('\n')
 }
 
+const miniappPath = computed(() => `/pages/index/index?activityId=${scope.activityId ?? '<id>'}`)
+async function copyPath(): Promise<void> {
+  if (!scope.isEdit) return
+  try {
+    await navigator.clipboard.writeText(miniappPath.value)
+    ElMessage.success(`已复制：${miniappPath.value}`)
+  } catch {
+    ElMessage.warning(`复制失败，请手动复制：${miniappPath.value}`)
+  }
+}
+
 async function onSave(): Promise<void> {
   const isCreate = !scope.isEdit
   const saved = await scope.saveActivity()
   if (!saved) return
-  if (isCreate) {
-    // 新建成功：切到编辑态（replace 触发 router-view key 变化 → 重挂载加载）。
-    router.replace(`/activity-edit/${saved.id}`)
-  }
-  // 编辑成功：留在当前页，toast 已在 action 内提示。
+  if (isCreate) router.replace(`/activity-edit/${saved.id}`)
 }
-
 function onBack(): void {
   router.push('/activities')
 }
 </script>
 
 <template>
-  <div v-loading="scope.loading" class="activity-edit">
-    <div class="activity-edit__bar">
-      <h2 class="activity-edit__title">{{ scope.isEdit ? '编辑活动' : '新建活动' }}</h2>
+  <div v-loading="scope.loading" class="page-wrap">
+    <!-- Hero -->
+    <div class="ph">
       <div>
+        <div class="ph__eyebrow">ACTIVITY CONFIG CENTER</div>
+        <div class="ph__title">
+          活动配置中心
+          <el-tag size="small" :type="STATUS_META[scope.form.status].type" effect="dark">
+            {{ STATUS_META[scope.form.status].label }}
+          </el-tag>
+        </div>
+        <div class="ph__desc">配置活动信息与报名字段，小程序按当前 schema 动态渲染</div>
+      </div>
+      <div class="ph__actions">
         <el-button @click="onBack">返回</el-button>
+        <el-button v-if="scope.isEdit" @click="copyPath">复制小程序路径</el-button>
         <el-button type="primary" :loading="scope.saving" :disabled="!scope.canSave" @click="onSave">
-          保存
+          保存配置
         </el-button>
       </div>
     </div>
 
-    <el-form label-width="96px" class="activity-edit__form">
-      <el-card shadow="never" class="activity-edit__card">
-        <template #header>基础信息</template>
-        <el-form-item label="标题" required>
-          <el-input v-model="scope.form.title" maxlength="60" show-word-limit placeholder="活动标题" />
-        </el-form-item>
-        <el-form-item label="副标题">
-          <el-input v-model="scope.form.subtitle" placeholder="可选" />
-        </el-form-item>
-        <el-form-item label="封面图 URL">
-          <el-input v-model="scope.form.coverImage" placeholder="可选" />
-        </el-form-item>
-        <el-form-item label="按钮文案" required>
-          <el-input v-model="scope.form.buttonText" maxlength="20" placeholder="如：提交报名" />
-        </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="scope.form.status" style="width: 160px">
-            <el-option v-for="o in STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
-          </el-select>
-        </el-form-item>
-      </el-card>
-
-      <el-card shadow="never" class="activity-edit__card">
-        <template #header>
-          <div class="activity-edit__fields-header">
-            <span>字段配置</span>
-            <el-button size="small" type="primary" plain @click="scope.addField()">新增字段</el-button>
+    <!-- 主体：左编辑 / 右系统状态 -->
+    <div class="cc-body">
+      <div class="cc-main">
+        <!-- 基础信息 -->
+        <section class="dashboard-card">
+          <div class="dashboard-card__head"><span class="bar" />基础信息</div>
+          <div class="dashboard-card__body">
+            <div class="cc-form">
+              <div class="cc-field">
+                <label class="cc-label">活动标题 <span class="cc-req">*</span></label>
+                <el-input v-model="scope.form.title" maxlength="60" show-word-limit placeholder="活动标题" />
+              </div>
+              <div class="cc-field">
+                <label class="cc-label">副标题</label>
+                <el-input v-model="scope.form.subtitle" placeholder="可选，活动一句话说明" />
+              </div>
+              <div class="cc-field">
+                <label class="cc-label">封面图 URL</label>
+                <el-input v-model="scope.form.coverImage" placeholder="可选，留空小程序用默认渐变头图" />
+              </div>
+              <div class="cc-field">
+                <label class="cc-label">按钮文案 <span class="cc-req">*</span></label>
+                <el-input v-model="scope.form.buttonText" maxlength="20" placeholder="如：立即报名" />
+              </div>
+              <div class="cc-field">
+                <label class="cc-label">活动状态</label>
+                <div class="cc-status">
+                  <el-select v-model="scope.form.status" style="width: 160px">
+                    <el-option v-for="o in STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+                  </el-select>
+                  <span class="cc-status__desc">{{ STATUS_META[scope.form.status].desc }}</span>
+                </div>
+              </div>
+            </div>
           </div>
-        </template>
+        </section>
 
-        <el-empty v-if="scope.fields.length === 0" description="暂无字段，点击「新增字段」添加" />
-
-        <div v-for="(field, i) in scope.fields" :key="i" class="activity-edit__field">
-          <div class="activity-edit__field-row">
-            <el-input v-model="field.key" class="activity-edit__cell" placeholder="key（英文唯一）" />
-            <el-input v-model="field.label" class="activity-edit__cell" placeholder="label（展示名）" />
-            <el-select v-model="field.type" class="activity-edit__cell" style="width: 130px">
-              <el-option
-                v-for="t in FIELD_TYPE_OPTIONS"
-                :key="t.value"
-                :label="t.label"
-                :value="t.value"
-              />
-            </el-select>
-            <el-switch v-model="field.required" active-text="必填" inactive-text="选填" inline-prompt />
-            <el-button type="danger" link @click="scope.removeField(i)">删除</el-button>
+        <!-- 报名字段配置 -->
+        <section class="dashboard-card">
+          <div class="dashboard-card__head">
+            <span class="bar" />报名字段配置
+            <span class="cc-count">{{ fieldCount }} 个字段</span>
+            <div class="cc-grow" />
+            <el-button size="small" type="primary" plain @click="scope.addField()">+ 新增字段</el-button>
           </div>
-          <div class="activity-edit__field-extra">
-            <el-input v-model="field.placeholder" placeholder="placeholder（可选）" />
-            <el-input
-              v-if="field.type === 'select'"
-              type="textarea"
-              :rows="3"
-              :model-value="optionsText(field)"
-              placeholder="下拉选项，每行一个"
-              @update:model-value="(v: string) => setOptions(field, v)"
+          <div class="dashboard-card__body">
+            <el-empty
+              v-if="scope.fields.length === 0"
+              description="暂无字段，点击「新增字段」添加报名项"
             />
+
+            <div v-for="(field, i) in scope.fields" :key="i" class="cc-node">
+              <div class="cc-node__head">
+                <span class="cc-node__no">FIELD {{ pad2(i) }}</span>
+                <el-tag size="small" effect="plain">{{ FIELD_TYPE_LABEL[field.type] }}</el-tag>
+                <el-tag v-if="field.required" size="small" type="danger" effect="light">必填</el-tag>
+                <div class="cc-grow" />
+                <el-button text size="small" :disabled="i === 0" @click="scope.moveField(i, -1)">↑</el-button>
+                <el-button text size="small" :disabled="i === scope.fields.length - 1" @click="scope.moveField(i, 1)">↓</el-button>
+                <el-button text size="small" type="danger" @click="scope.removeField(i)">删除</el-button>
+              </div>
+              <div class="cc-node__body">
+                <div class="cc-node__row">
+                  <div class="cc-node__cell">
+                    <label class="cc-mini">展示名 label</label>
+                    <el-input v-model="field.label" placeholder="如：姓名" />
+                  </div>
+                  <div class="cc-node__cell">
+                    <label class="cc-mini">字段 key</label>
+                    <el-input v-model="field.key" class="cc-mono" placeholder="如：name（英文唯一）" />
+                  </div>
+                </div>
+                <div class="cc-node__row">
+                  <div class="cc-node__cell">
+                    <label class="cc-mini">字段类型</label>
+                    <el-select v-model="field.type" style="width: 100%">
+                      <el-option v-for="t in FIELD_TYPE_OPTIONS" :key="t.value" :label="t.label" :value="t.value" />
+                    </el-select>
+                  </div>
+                  <div class="cc-node__cell cc-node__cell--switch">
+                    <label class="cc-mini">是否必填</label>
+                    <el-switch v-model="field.required" active-text="必填" inactive-text="选填" inline-prompt />
+                  </div>
+                </div>
+                <div class="cc-node__cell">
+                  <label class="cc-mini">placeholder（占位提示）</label>
+                  <el-input v-model="field.placeholder" placeholder="如：请输入姓名" />
+                </div>
+                <div v-if="field.type === 'select'" class="cc-node__cell">
+                  <label class="cc-mini">下拉选项（每行一个）</label>
+                  <el-input
+                    type="textarea"
+                    :rows="3"
+                    :model-value="optionsText(field)"
+                    placeholder="北京&#10;上海&#10;广州"
+                    @update:model-value="(v: string) => setOptions(field, v)"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- 右：系统状态面板 -->
+      <aside class="cc-side">
+        <div class="statpanel">
+          <div class="statpanel__bar"><span class="statpanel__dot" />配置摘要 · SYSTEM STATUS</div>
+          <div class="statpanel__body">
+            <div class="cc-row">
+              <span class="cc-k">当前状态</span>
+              <el-tag size="small" :type="STATUS_META[scope.form.status].type" effect="light">
+                {{ STATUS_META[scope.form.status].label }}
+              </el-tag>
+            </div>
+            <div class="cc-row">
+              <span class="cc-k">报名字段</span>
+              <span class="cc-v">{{ fieldCount }} 个</span>
+            </div>
+            <div class="cc-row">
+              <span class="cc-k">必填字段</span>
+              <span class="cc-v">{{ requiredCount }} 个</span>
+            </div>
+            <div class="cc-row cc-row--top">
+              <span class="cc-k">字段类型</span>
+              <span class="cc-v cc-dist">
+                <template v-if="typeDist.length">
+                  <span v-for="d in typeDist" :key="d.label" class="cc-chip">{{ d.label }} × {{ d.count }}</span>
+                </template>
+                <span v-else class="cc-muted">—</span>
+              </span>
+            </div>
+
+            <div class="cc-sep" />
+
+            <div class="cc-row">
+              <span class="cc-k">渲染端</span>
+              <span class="cc-v">微信小程序</span>
+            </div>
+            <div class="cc-row cc-row--top">
+              <span class="cc-k">小程序路径</span>
+              <span class="cc-v cc-path mono">{{ miniappPath }}</span>
+            </div>
+            <div class="cc-row cc-row--top">
+              <span class="cc-k">数据策略</span>
+              <span class="cc-v cc-muted">提交时保存 fieldsSnapshotJson 与 schemaHash</span>
+            </div>
+
+            <div class="cc-sep" />
+
+            <div class="cc-note">
+              上线后，小程序将按当前配置动态渲染活动页与报名表单。报名记录会保存提交时的字段快照，后续修改字段不影响历史数据的解释。
+            </div>
           </div>
         </div>
-      </el-card>
-    </el-form>
+      </aside>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.activity-edit {
-  padding: 16px;
-}
-/* 满宽布局，但基础信息表单输入框限可读宽度（字段配置行仍铺满） */
-.activity-edit__card .el-form-item__content .el-input,
-.activity-edit__card .el-form-item__content .el-select {
-  max-width: 520px;
-}
-.activity-edit__bar {
+/* 主体两栏 */
+.cc-body {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
+  gap: 20px;
+  align-items: flex-start;
+  margin-top: 20px;
 }
-.activity-edit__title {
-  margin: 0;
-  font-size: 16px;
-}
-.activity-edit__card {
-  margin-bottom: 16px;
-}
-.activity-edit__fields-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.activity-edit__field {
-  padding: 12px 0;
-  border-bottom: 1px dashed #e4e7ed;
-}
-.activity-edit__field:last-child {
-  border-bottom: none;
-}
-.activity-edit__field-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.activity-edit__cell {
+.cc-main {
   flex: 1;
-}
-.activity-edit__field-extra {
+  min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 20px;
+}
+.cc-side {
+  width: 320px;
+  flex-shrink: 0;
+  position: sticky;
+  top: 16px;
+}
+.cc-count {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--d-muted);
+}
+.cc-grow {
+  flex: 1;
+}
+
+/* 基础信息表单 */
+.cc-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.cc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 560px;
+}
+.cc-label {
+  font-size: 13px;
+  color: var(--d-text-2);
+}
+.cc-req {
+  color: #f56c6c;
+}
+.cc-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cc-status__desc {
+  font-size: 12px;
+  color: var(--d-muted);
+}
+
+/* 字段节点卡片 */
+.cc-node {
+  border: 1px solid var(--d-border-soft);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  transition: box-shadow 0.2s, border-color 0.2s;
+  background: #fcfdff;
+}
+.cc-node:last-child {
+  margin-bottom: 0;
+}
+.cc-node:hover {
+  border-color: #d6def7;
+  box-shadow: 0 8px 22px rgba(40, 60, 110, 0.08);
+}
+.cc-node__head {
+  display: flex;
+  align-items: center;
   gap: 8px;
-  margin-top: 8px;
+  margin-bottom: 14px;
+}
+.cc-node__no {
+  font-family: var(--d-mono);
+  font-size: 12px;
+  letter-spacing: 1px;
+  color: var(--d-accent);
+  background: var(--d-accent-soft);
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+.cc-node__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cc-node__row {
+  display: flex;
+  gap: 12px;
+}
+.cc-node__cell {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.cc-node__cell--switch {
+  flex: 0 0 200px;
+}
+.cc-mini {
+  font-size: 12px;
+  color: var(--d-muted);
+}
+.cc-mono :deep(.el-input__inner) {
+  font-family: var(--d-mono);
+}
+
+/* 系统状态面板 body 行 */
+.cc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  font-size: 13px;
+}
+.cc-row--top {
+  align-items: flex-start;
+}
+.cc-k {
+  color: var(--d-muted);
+  flex-shrink: 0;
+}
+.cc-v {
+  color: var(--d-text);
+  text-align: right;
+  font-weight: 500;
+}
+.cc-muted {
+  color: #aab2c0;
+  font-weight: 400;
+}
+.cc-path {
+  font-size: 11px;
+  color: #5b6b8f;
+  word-break: break-all;
+}
+.cc-dist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.cc-chip {
+  font-size: 11px;
+  color: var(--d-text-2);
+  background: #eef1f6;
+  border-radius: 6px;
+  padding: 2px 8px;
+}
+.cc-sep {
+  height: 1px;
+  background: var(--d-border-soft);
+  margin: 12px 0;
+}
+.cc-note {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--d-muted);
 }
 </style>

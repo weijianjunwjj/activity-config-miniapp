@@ -82,3 +82,11 @@
 ## 决策原文 (SPEC §10.1) — 护栏门禁
 
 - **护栏停在检测层（半门禁）** — 是什么：AI 护栏只落检测层（`arch-lint` 可跑、能抓违规、违规 exit 1），未落强制层（无 git hook、无 CI 自动触发）；触发靠 CC 工作流规程（见 `ai-collab-rules.md`）+ 人工，非机械拦截。为什么：强制层（husky 本地 hook / GitHub Actions）要么新增依赖、要么从零搭 CI 基建，属架构性决策点，按项目硬约束须停下交用户定，不在护栏 MVP 范围内；且本项目提交结构（用户拍板 + CC 主施工 + Codex 二审）下"改完跑 lint"已可由工作流规程覆盖，强制层边际收益偏低。牺牲了：lint 不会在 commit/push 时自动拦截，违规可被绕过——现状只要不跑 lint 即可绕，即便日后加 pre-commit hook 也能用 `--no-verify` 跳过；换取零新增依赖、不改工程结构、不踩架构决策红线，升全门禁路径（pre-commit 快反馈 / CI 主干强制）留作独立决策、与护栏 MVP 解耦。
+
+## 决策 — v0.1.1 admin 全局设计系统（高质感展示补丁）— 2026-06-17
+
+- **底色选浅科技灰而非暗色渐变** — 是什么：admin 全局采用浅科技灰底（`--d-bg-grad: linear-gradient(180deg,#f6f8fd,#eef1f8)`），顶栏/Hero 用深色（`#161a2e` / `--d-hero` 深紫渐变）形成对比，而非整站暗色。为什么：Element Plus 是亮色默认主题，数据表格/输入框在浅灰底可读性最佳（Linear/Vercel/Stripe 控制台均走亮色 + 局部深色），整站暗色需大面积覆盖 EP dark-theme 变量，对 table/input/tag 风险高、维护成本大。牺牲了：暗色「大屏炫酷感」，换取低风险、表格可读、与 EP 默认主题不打架。
+
+- **设计令牌集中在 `admin/src/styles/dashboard.css`，main.ts 在 EP css 之后引入** — 是什么：单文件承载三类内容——①设计令牌 `--d-*`（底色/表面/边框/文本/强调色/圆角/阴影/Hero 渐变/等宽字体栈 `--d-mono`）；②Element Plus 变量覆盖 `--el-*`（primary `#4f6ef7`、圆角、字号、文本/边框色、`.el-table`/`.el-tag` 局部覆盖）；③工具类（`.page-wrap`/`.dashboard-card`+`__head`(.bar)+`__body`/`.ph` Hero+`__eyebrow`/`__title`/`__desc`/`__actions`/`.statpanel`+`__bar`+`__dot`/`.mono`）。引入顺序须在 `element-plus/dist/index.css` 之后，确保覆盖生效。为什么：令牌 + EP 覆盖 + 工具类集中一处＝单一信源，各页只引用类名/变量，改一处全局生效，避免每页散落硬编码色值。牺牲了：全局样式耦合于一个文件（非 scoped），但换取跨页一致性与可维护性，符合「设计系统」初衷。
+
+- **七点升级全部走类名/令牌，不改数据模型/接口/scope** — 是什么：①全局浅灰底；②各页顶部统一 `.ph` Hero（eyebrow 等宽小标 + 标题 + 描述 + 操作区）；③`el-card` 改造为 `.dashboard-card`（带 `.bar` 强调条的 head + body）；④tag/button/input/table 统一走 `--el-*` 变量；⑤schemaHash / field key 用 `--d-mono` 等宽字体（`.mono`/`.cc-mono`/`.grp__hash`/`.fchip__key`）；⑥编辑页右侧摘要做成「系统状态面板」`.statpanel`（深色标题条 + 绿点 + 状态行）；⑦报名记录页做成数据产品感（schema 分组卡 `.grp` + 字段 chip + 与当前版本 diff chip），漏斗页 KPI 数字卡 `.kpi`（顶部强调条 + 等宽大数字）+ `.dashboard-card` 图表/失败原因。为什么：纯展示层升级，§20 硬约束、接口契约、scope 行为零改动，只动模板 class 与样式，风险可控、可随时回退。牺牲了：无（不触碰任何契约/数据/红线）。边界：未引入拖拽装修、复杂权限、多租户、预览模式、图片上传、ECharts/大屏、插件系统、schema 编辑器/校验器注册表、登录系统等（用户明确禁止项）。

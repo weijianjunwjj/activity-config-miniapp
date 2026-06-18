@@ -88,3 +88,18 @@
 1. **README 过期叙事修正**（见上）——需用户确认（对外叙事）。
 2. **tracks 流水 tab**——契约已锁，先交 Codex 二审，过审再实现（server 接口 + funnel tab）。
 3. README 截图 + 架构图（step 13）；基础设施补丁（step 11，分页 UI 等）。
+
+## v0.1.1 全局设计系统（高质感展示补丁，本轮完成）
+- 分支 `feat/v0.1.1-display-polish`。仅展示层升级，**零接口/数据/scope 改动**，§20 硬约束不动。
+- 新增 `admin/src/styles/dashboard.css`（设计令牌 `--d-*` + EP 变量覆盖 `--el-*` + 工具类 `.page-wrap`/`.dashboard-card`/`.ph` Hero/`.statpanel`/`.mono`），`main.ts` 在 element-plus css 之后引入。
+- 底色＝**浅科技灰**（非暗色），顶栏/Hero 走深色对比；理由见 decisions「全局设计系统」节。
+- 改造页：App.vue（SaaS 顶栏）/ activity-edit（Hero + 双卡 + FIELD 卡 + 右侧系统状态面板 .statpanel）/ activity-list（Hero + dashboard-card 表格）/ applications（Hero + schema 分组卡 + 字段/diff chip + 等宽 schemaHash）/ funnel（Hero + KPI 数字卡 .kpi + dashboard-card 图表/失败原因）。
+- ✅ `cd admin && npm run build` 通过（vue-tsc 类型 OK）；✅ 根 `npm run lint:arch` 全过（P0/P1-b/P1-c）。
+- ⚠️ 提交时注意：仓库另有用户未提交的无关文件（`.agents/`、`scripts/dev-all.mjs`、`package.json`），**勿 `git add -A`**，只显式 add 本轮设计系统文件。
+
+## 🐛 修复：apply 页 `Cannot read property 'status' of null`（mp-weixin 跨端坑）
+- 现象：真机/开发者工具进报名页 console 报 `TypeError: Cannot read property 'status' of null`（apply.js，render effect / pi.attached），表单仍能渲染但每次进页必报。
+- 根因：**mp-weixin 编译器会预求值所有 `v-if/v-else-if` 的条件表达式，不像 Web 端 Vue 那样短路**。`apply.vue` 第三分支 `v-else-if="cfg.status === 'offline'"`，在 loading 态（`cfg` 仍为 null）也会被求值 → null 解引用。Web 端短路所以不复现，真机必现。
+- 修复：模板条件改可选链 `cfg?.status === 'offline'`（`miniapp/src/pages/apply/apply.vue`）。同时让超时/error 态也能干净渲染「活动不可用」而非抛异常。
+- 已核查 index.vue 无同类隐患（条件均走 `phase===...`，字段访问用可选链或 `v-if="hasCover"` 元素级守卫）。
+- ✅ miniapp `type-check` + `build:mp-weixin` 通过。**通用教训：mp 端模板条件/绑定表达式按"全部求值"对待，凡可能为 null 的对象访问一律用可选链。**

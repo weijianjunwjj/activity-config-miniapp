@@ -1,6 +1,7 @@
 import { createApp } from 'vue'
 import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css'
+import './styles/dashboard.css' // 设计系统：令牌 + EP 变量覆盖（须在 element-plus css 之后）
 import App from './App.vue'
 import { router } from './router'
 

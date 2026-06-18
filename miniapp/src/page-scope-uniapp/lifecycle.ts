@@ -29,6 +29,32 @@ import { track } from '../utils/track'
 import { getMockUserId } from '../utils/userId'
 import type { ActivityConfig, ActivityField } from '../types/activity'
 
+// apply 400 失败原因 → 可读文案。server 字段校验只回 reason(+fieldKey)，
+// 状态准入（offline）回 reason+message。client 据 config 把 fieldKey 映射成 label。
+function friendlyApplyError(
+  body: { reason?: string; message?: string; fieldKey?: string } | undefined,
+  config: ActivityConfig | null,
+): string {
+  if (!body) return '提交失败，请稍后重试'
+  if (body.message) return body.message // offline 等带 message 的状态准入码
+  const fields = (config?.fields ?? []) as ActivityField[]
+  const label = body.fieldKey
+    ? fields.find((f) => f.key === body.fieldKey)?.label ?? body.fieldKey
+    : ''
+  switch (body.reason) {
+    case 'missing_required':
+      return label ? `请填写「${label}」` : '有必填项未填写'
+    case 'invalid_type':
+      return label ? `「${label}」格式不正确` : '字段格式不正确'
+    case 'invalid_option':
+      return label ? `「${label}」的选项不在可选范围` : '选项不可用'
+    case 'activity_offline':
+      return '活动已结束，无法报名'
+    default:
+      return '提交失败，请稍后重试'
+  }
+}
+
 export function useApplyScopeInMiniapp() {
   // shallowRef 持有 pageQuery，初值 {}。onLoad 触发前 context getter 读到的就是 {}。
   // 定义在函数内部，使 context getter 闭包绑定到本次调用的 pageQuery
@@ -39,7 +65,12 @@ export function useApplyScopeInMiniapp() {
     lifecycle: 'manual',
     context: () => pageQuery.value,
     source: () => ({ activityId: '', activityConfig: null as ActivityConfig | null }),
-    state: () => ({ formData: {} as Record<string, string>, submitting: false }),
+    state: () => ({
+      formData: {} as Record<string, string>,
+      submitting: false,
+      loadState: 'loading' as 'loading' | 'ready' | 'error', // 活动配置加载态（v0.1.1 展示用）
+      submitError: '', // 最近一次提交失败的可读原因（inline 展示）
+    }),
     getters: {
       canSubmit(this: any): boolean {
         return this.$source.activityConfig?.status === 'online' && !this.submitting
@@ -58,19 +89,28 @@ export function useApplyScopeInMiniapp() {
     },
     actions: {
       // 经 context 拿到的 activityId（init 已写进 source），request 取 config（与 5.3 同源）。
-      // 404 等失败 → config 置空，模板兜底「活动不可用」。
+      // loadState 驱动页面 loading / ready / error 三态。
       async loadActivity(this: any) {
+        this.loadState = 'loading'
         const res = await request<ActivityConfig>({ url: `/activity/${this.$source.activityId}` })
-        this.$source.activityConfig = res.ok ? (res.data as ActivityConfig) : null
+        if (res.ok) {
+          this.$source.activityConfig = res.data as ActivityConfig
+          this.loadState = 'ready'
+        } else {
+          this.$source.activityConfig = null
+          this.loadState = 'error'
+        }
       },
       async submit(this: any) {
         if (this.submitting) return // §5.3 防重复：:disabled + JS 守卫双保险
         if (!this.$source.activityConfig) return
+        this.submitError = '' // 每次提交先清掉上次错误
 
         // ① 前端 required 校验。失败打稳定码 missing_required（与 server schema-validator 同源同名），
         //    fieldKey/label 进 payload 备查（track 失败事件 payload 必含 reason，Step 4 约束）。
         const miss = this.requiredMissing as ActivityField | null
         if (miss) {
+          this.submitError = `请填写「${miss.label}」`
           track('submit_failed', {
             activityId: this.$source.activityId,
             payload: { reason: 'missing_required', fieldKey: miss.key, label: miss.label },
@@ -89,13 +129,17 @@ export function useApplyScopeInMiniapp() {
             data: { mockUserId: getMockUserId(), formData: this.formData },
           })
           if (res.ok) {
+            this.submitError = ''
             track('submit_success', { activityId: this.$source.activityId })
             uni.showToast({ title: '报名成功', icon: 'success' })
           } else {
-            const body = res.data as { reason?: string; message?: string } | undefined
+            const body = res.data as { reason?: string; message?: string; fieldKey?: string } | undefined
             const reason = body?.reason ?? 'unknown'
             track('submit_failed', { activityId: this.$source.activityId, payload: { reason } })
-            uni.showToast({ title: body?.message ?? '提交失败', icon: 'none' })
+            // server 字段校验只回 reason+fieldKey（无 message），client 映射成可读文案 inline 展示。
+            const msg = friendlyApplyError(body, this.$source.activityConfig as ActivityConfig | null)
+            this.submitError = msg
+            uni.showToast({ title: msg, icon: 'none' })
           }
         } finally {
           this.submitting = false

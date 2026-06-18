@@ -24,20 +24,25 @@ export function emptyField(): ActivityField {
   return { key: '', label: '', type: 'input', required: false, placeholder: '', options: [] }
 }
 
-// 客户端 UX 校验（不改 server 契约，server DTO 故意宽松）：
-// key 非空且唯一；select 类型至少一个非空 options。返回首条错误文案，无错返回 null。
-function validateFields(fields: ActivityField[]): string | null {
+// 客户端保存前校验（不改 server 契约，server DTO 故意宽松）。返回首条错误文案，无错返回 null。
+// 覆盖：title / buttonText 非空；每个字段 key 非空且唯一、label 非空、type 非空、
+//       select 至少一个非空 option（options 去空后判断）。
+function validateBeforeSave(form: EditForm, fields: ActivityField[]): string | null {
+  if (!form.title.trim()) return '请填写活动标题'
+  if (!form.buttonText.trim()) return '请填写按钮文案'
+
   const seen = new Set<string>()
   for (let i = 0; i < fields.length; i++) {
     const f = fields[i]
     const key = f.key.trim()
-    if (!key) return `第 ${i + 1} 个字段：key 不能为空`
-    if (seen.has(key)) return `字段 key 重复：「${key}」`
+    if (!key) return `字段 ${i + 1} 缺少字段 key`
+    if (!f.label.trim()) return `字段 ${i + 1}（${key}）缺少展示名 label`
+    if (seen.has(key)) return `存在重复字段 key：${key}`
     seen.add(key)
-    if (!f.label.trim()) return `字段「${key}」：label 不能为空`
+    if (!f.type) return `字段 ${i + 1}（${key}）缺少字段类型`
     if (f.type === 'select') {
       const opts = (f.options ?? []).map((o) => o.trim()).filter((o) => o !== '')
-      if (opts.length === 0) return `下拉字段「${f.label || key}」：至少需要一个选项`
+      if (opts.length === 0) return `下拉字段「${f.label || key}」至少需要一个选项`
     }
   }
   return null
@@ -121,9 +126,17 @@ export const useActivityEditScope = definePageScope('activity-edit', {
       this.fields.splice(index, 1)
     },
 
+    // 上移 / 下移（delta = -1 / +1）。越界忽略。字段顺序是 schema 的一部分（影响 schemaHash）。
+    moveField(index: number, delta: number): void {
+      const to = index + delta
+      if (to < 0 || to >= this.fields.length) return
+      const [f] = this.fields.splice(index, 1)
+      this.fields.splice(to, 0, f)
+    },
+
     // 返回保存后的活动供页面决定跳转；校验/请求失败返回 null。
     async saveActivity(): Promise<ActivityConfig | null> {
-      const err = validateFields(this.fields)
+      const err = validateBeforeSave(this.form, this.fields)
       if (err) {
         ElMessage.warning(err)
         return null

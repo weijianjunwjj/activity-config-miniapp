@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useApplicationsScope } from '@/scopes/applications.scope'
+import { useApplicationsScope, type SchemaGroup } from '@/scopes/applications.scope'
 import type { ApplicationRecord } from '@/types/application'
 
 const route = useRoute()
@@ -13,34 +14,66 @@ function formatTime(iso: string): string {
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('zh-CN')
 }
-
 // 按某条记录自己的 snapshot 字段取值；缺值显示「—」。
 function cell(row: ApplicationRecord, key: string): string {
   const v = row.formData[key]
   if (v === undefined || v === null || v === '') return '—'
   return String(v)
 }
-
 function onBack(): void {
   router.push('/activities')
 }
+
+// 当前版本字段作为历史组差异的参照（无当前组则不算差异）。
+const currentFields = computed(() => scope.groupedRecords.find((g) => g.isCurrent)?.columns ?? [])
+const currentKeySet = computed(() => new Set(currentFields.value.map((f) => f.key)))
+
+interface SchemaDiff {
+  added: string[] // 当前有、该历史组没有 → 之后新增的字段
+  removed: string[] // 该历史组有、当前没有 → 之后删除的字段
+  kept: string[] // 两边都有
+}
+function groupDiff(group: SchemaGroup): SchemaDiff | null {
+  if (group.isCurrent || currentKeySet.value.size === 0) return null
+  const groupKeys = new Set(group.columns.map((f) => f.key))
+  return {
+    kept: group.columns.filter((f) => currentKeySet.value.has(f.key)).map((f) => f.label),
+    removed: group.columns.filter((f) => !currentKeySet.value.has(f.key)).map((f) => f.label),
+    added: currentFields.value.filter((f) => !groupKeys.has(f.key)).map((f) => f.label),
+  }
+}
+
+// 预算好每组 + 差异，避免模板内重复调用。
+const groupsView = computed(() =>
+  scope.groupedRecords.map((group) => ({ group, diff: groupDiff(group) })),
+)
 </script>
 
 <template>
-  <div v-loading="scope.loading" class="applications">
-    <div class="applications__bar">
-      <h2 class="applications__title">报名记录</h2>
-      <div class="applications__actions">
-        <span class="applications__total">共 {{ scope.total }} 条</span>
+  <div v-loading="scope.loading" class="page-wrap">
+    <div class="ph">
+      <div>
+        <div class="ph__eyebrow">APPLICATION RECORDS</div>
+        <div class="ph__title">
+          报名记录
+          <el-tag size="small" effect="dark" type="info">共 {{ scope.total }} 条</el-tag>
+        </div>
+        <div class="ph__desc">每条记录按提交时的字段快照渲染，改字段不影响历史数据的解释</div>
+      </div>
+      <div class="ph__actions">
         <el-button @click="onBack">返回</el-button>
       </div>
     </div>
 
-    <el-empty v-if="!scope.loading && scope.total === 0" description="暂无报名记录" />
+    <el-empty
+      v-if="!scope.loading && scope.total === 0"
+      class="apps-empty"
+      description="暂无报名记录"
+    />
 
     <el-alert
       v-if="scope.total > 50"
-      class="applications__hint"
+      class="apps__hint"
       type="info"
       :closable="false"
       show-icon
@@ -48,12 +81,36 @@ function onBack(): void {
     />
 
     <!-- 每个 schemaHash 一组，表头按该组 snapshot 渲染，互不串味（§3.2 / §8.1） -->
-    <div v-for="group in scope.groupedRecords" :key="group.hash" class="applications__group">
-      <div class="applications__group-header">
-        <el-tag :type="group.isCurrent ? 'success' : 'info'">{{ group.label }}</el-tag>
-        <span class="applications__hash">schemaHash: {{ group.hashShort }}</span>
-        <span class="applications__count">{{ group.records.length }} 条</span>
+    <div
+      v-for="{ group, diff } in groupsView"
+      :key="group.hash"
+      class="grp"
+      :class="{ 'grp--current': group.isCurrent }"
+    >
+      <div class="grp__head">
+        <el-tag :type="group.isCurrent ? 'success' : 'info'" effect="light" size="small">
+          {{ group.label }}
+        </el-tag>
+        <span class="grp__hash">schemaHash {{ group.hashShort }}</span>
+        <span class="grp__count">{{ group.records.length }} 条记录</span>
       </div>
+
+      <!-- 字段列表 -->
+      <div class="grp__fields">
+        <span class="grp__rowlabel">字段</span>
+        <span v-for="col in group.columns" :key="col.key" class="fchip">
+          {{ col.label }}<em class="fchip__key">{{ col.key }}</em>
+        </span>
+      </div>
+
+      <!-- 相比当前版本的差异（仅历史组） -->
+      <div v-if="diff && (diff.added.length || diff.removed.length)" class="grp__diff">
+        <span class="grp__rowlabel">相比当前</span>
+        <span v-if="diff.added.length" class="dchip dchip--add">＋ 新增 {{ diff.added.join('、') }}</span>
+        <span v-if="diff.removed.length" class="dchip dchip--del">－ 删除 {{ diff.removed.join('、') }}</span>
+        <span v-if="diff.kept.length" class="dchip dchip--keep">＝ 保留 {{ diff.kept.join('、') }}</span>
+      </div>
+
       <el-table :data="group.records" border stripe size="small">
         <el-table-column
           v-for="col in group.columns"
@@ -73,47 +130,89 @@ function onBack(): void {
 </template>
 
 <style scoped>
-.applications {
-  padding: 16px;
+.apps-empty,
+.apps__hint {
+  margin-top: 20px;
 }
-.applications__bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
+
+/* ===== schema 分组卡 ===== */
+.grp {
+  background: var(--d-surface);
+  border: 1px solid var(--d-border-soft);
+  border-radius: var(--d-radius);
+  padding: 18px 20px;
+  margin-bottom: 18px;
+  box-shadow: var(--d-shadow);
 }
-.applications__title {
-  margin: 0;
-  font-size: 16px;
+.grp:first-of-type {
+  margin-top: 20px;
 }
-.applications__actions {
+.grp--current {
+  border-color: #c8ead6;
+  box-shadow: 0 6px 22px rgba(40, 160, 90, 0.08);
+}
+.grp__head {
   display: flex;
   align-items: center;
   gap: 12px;
-}
-.applications__total {
-  color: #909399;
-  font-size: 13px;
-}
-.applications__hint {
   margin-bottom: 12px;
 }
-.applications__group {
-  margin-bottom: 20px;
-}
-.applications__group-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 8px;
-}
-.applications__hash {
-  color: #909399;
+.grp__hash {
+  color: #aab2c0;
   font-size: 12px;
-  font-family: monospace;
+  font-family: var(--d-mono);
 }
-.applications__count {
+.grp__count {
   color: #606266;
   font-size: 12px;
+}
+
+/* 字段列表 + 差异行 */
+.grp__fields,
+.grp__diff {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.grp__rowlabel {
+  font-size: 12px;
+  color: #9aa3b2;
+  flex-shrink: 0;
+  margin-right: 2px;
+}
+.fchip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+  color: #5a6275;
+  background: #f4f6fa;
+  border-radius: 6px;
+  padding: 3px 10px;
+}
+.fchip__key {
+  font-family: Consolas, monospace;
+  font-size: 11px;
+  font-style: normal;
+  color: #aab2c0;
+}
+.dchip {
+  font-size: 12px;
+  border-radius: 6px;
+  padding: 3px 10px;
+}
+.dchip--add {
+  color: #2f9e63;
+  background: #eaf7f0;
+}
+.dchip--del {
+  color: #e25c5c;
+  background: #fdecec;
+}
+.dchip--keep {
+  color: #8a93a6;
+  background: #f2f4f8;
 }
 </style>

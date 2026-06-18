@@ -65,16 +65,20 @@ function onBack(): void {
 </script>
 
 <template>
-  <div class="funnel">
-    <div class="funnel__bar">
-      <h2 class="funnel__title">漏斗分析</h2>
-      <div class="funnel__actions">
+  <div class="page-wrap funnel">
+    <div class="ph">
+      <div>
+        <div class="ph__eyebrow">FUNNEL ANALYSIS</div>
+        <div class="ph__title">漏斗分析</div>
+        <div class="ph__desc">UV 按 mockUserId 去重，逐环节定位掉人点 · 自动 30s 刷新</div>
+      </div>
+      <div class="ph__actions">
         <el-button @click="onRefresh">刷新</el-button>
         <el-button @click="onBack">返回</el-button>
       </div>
     </div>
 
-    <el-tabs v-model="activeTab" @tab-change="onTabChange">
+    <el-tabs v-model="activeTab" class="funnel__tabs" @tab-change="onTabChange">
       <el-tab-pane label="漏斗" name="funnel">
         <div v-loading="scope.loading">
           <el-alert
@@ -88,31 +92,32 @@ function onBack(): void {
           <template v-if="scope.hasData && scope.response">
             <!-- 顶部 KPI 数字卡 -->
             <div class="funnel__stats">
-        <el-card shadow="never" class="funnel__stat">
-          <div class="funnel__stat-num">{{ scope.response.viewUV }}</div>
-          <div class="funnel__stat-label">浏览 UV</div>
-        </el-card>
-        <el-card shadow="never" class="funnel__stat">
-          <div class="funnel__stat-num">{{ scope.response.clickApplyUV }}</div>
-          <div class="funnel__stat-label">点击报名 UV</div>
-          <div class="funnel__stat-rate">点击率 {{ scope.clickRatePct }}</div>
-        </el-card>
-        <el-card shadow="never" class="funnel__stat">
-          <div class="funnel__stat-num">{{ scope.response.submitSuccessUV }}</div>
-          <div class="funnel__stat-label">提交成功 UV</div>
-          <div class="funnel__stat-rate">提交率 {{ scope.submitRatePct }}</div>
-        </el-card>
-        <el-card shadow="never" class="funnel__stat">
-          <div class="funnel__stat-num">{{ scope.response.submitFailedUV }}</div>
-          <div class="funnel__stat-label">提交失败 UV</div>
-          <div class="funnel__stat-rate">失败率 {{ scope.failRatePct }}</div>
-        </el-card>
+        <div class="kpi">
+          <div class="kpi__num mono">{{ scope.response.viewUV }}</div>
+          <div class="kpi__label">浏览 UV</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi__num mono">{{ scope.response.clickApplyUV }}</div>
+          <div class="kpi__label">点击报名 UV</div>
+          <div class="kpi__rate">点击率 {{ scope.clickRatePct }}</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi__num mono">{{ scope.response.submitSuccessUV }}</div>
+          <div class="kpi__label">提交成功 UV</div>
+          <div class="kpi__rate">提交率 {{ scope.submitRatePct }}</div>
+        </div>
+        <div class="kpi kpi--warn">
+          <div class="kpi__num mono">{{ scope.response.submitFailedUV }}</div>
+          <div class="kpi__label">提交失败 UV</div>
+          <div class="kpi__rate">失败率 {{ scope.failRatePct }}</div>
+        </div>
       </div>
 
       <!-- 下方：转化漏斗 + 失败原因 左右并排 -->
       <div class="funnel__lower">
-        <el-card shadow="never" class="funnel__chart">
-          <template #header>转化漏斗</template>
+        <div class="dashboard-card funnel__chart">
+          <div class="dashboard-card__head"><span class="bar" />转化漏斗</div>
+          <div class="dashboard-card__body">
           <div v-for="b in bars" :key="b.label" class="funnel__bar-row">
             <span class="funnel__bar-label">{{ b.label }} UV</span>
             <div class="funnel__bar-track">
@@ -123,10 +128,12 @@ function onBack(): void {
               <em v-if="b.conv">{{ b.conv }}</em>
             </span>
           </div>
-        </el-card>
+          </div>
+        </div>
 
-        <el-card shadow="never" class="funnel__reasons">
-          <template #header>失败原因 Top 5</template>
+        <div class="dashboard-card funnel__reasons">
+          <div class="dashboard-card__head"><span class="bar" />失败原因 Top 5</div>
+          <div class="dashboard-card__body">
           <el-empty
             v-if="scope.response.failureReasons.length === 0"
             description="暂无失败记录"
@@ -136,7 +143,8 @@ function onBack(): void {
             <el-table-column prop="reason" label="原因" />
             <el-table-column prop="count" label="次数" width="80" />
           </el-table>
-        </el-card>
+          </div>
+        </div>
       </div>
           </template>
 
@@ -179,20 +187,8 @@ function onBack(): void {
 </template>
 
 <style scoped>
-.funnel {
-  padding: 16px;
-  max-width: 1160px;
-  margin: 0 auto;
-}
-.funnel__bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-.funnel__title {
-  margin: 0;
-  font-size: 16px;
+.funnel__tabs {
+  margin-top: 4px;
 }
 .funnel__hint {
   margin-bottom: 16px;
@@ -200,8 +196,50 @@ function onBack(): void {
 .funnel__stats {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
+  gap: 14px;
   margin-bottom: 16px;
+}
+/* KPI 数字卡 */
+.kpi {
+  background: var(--d-surface);
+  border: 1px solid var(--d-border-soft);
+  border-radius: var(--d-radius);
+  box-shadow: var(--d-shadow);
+  padding: 18px 16px;
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+}
+.kpi::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--d-accent);
+}
+.kpi--warn::before {
+  background: #f56c6c;
+}
+.kpi__num {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--d-text);
+  line-height: 1.1;
+}
+.kpi__label {
+  margin-top: 6px;
+  color: var(--d-text-2);
+  font-size: 13px;
+}
+.kpi__rate {
+  margin-top: 6px;
+  color: var(--d-accent);
+  font-size: 12px;
+}
+.kpi--warn .kpi__rate {
+  color: #f56c6c;
 }
 .funnel__lower {
   display: flex;
@@ -256,24 +294,6 @@ function onBack(): void {
 .funnel__reasons {
   width: 360px;
   flex-shrink: 0;
-}
-.funnel__stat {
-  text-align: center;
-}
-.funnel__stat-num {
-  font-size: 28px;
-  font-weight: 700;
-  color: #303133;
-}
-.funnel__stat-label {
-  margin-top: 4px;
-  color: #606266;
-  font-size: 13px;
-}
-.funnel__stat-rate {
-  margin-top: 6px;
-  color: #409eff;
-  font-size: 12px;
 }
 .funnel__pager {
   display: flex;
