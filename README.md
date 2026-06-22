@@ -100,7 +100,7 @@ C 端按拉取的 schema 动态渲染，无硬编码表单——同一套 `Dynam
   <img src="docs/images/miniapp-apply-form.png" alt="小程序 DynamicForm 报名表单" width="300" />
 </p>
 
-> 左：活动首页（标题 / 状态 / 报名按钮）。右：报名表单，姓名 / 手机号 / 城市 / 备注 四类字段由 input / phone / select / textarea 四个 renderer 动态渲染。
+> 左：活动首页，展示后台配置出的标题、状态、报名信息摘要与按钮文案。右：报名表单，姓名 / 手机号 / 城市 / 备注 四类字段由 input / phone / select / textarea 四个 renderer 动态渲染。
 
 ## 6. 设计价值：schemaHash / reason / validation / tracking
 
@@ -161,27 +161,27 @@ admin 已落地四页（独立 Vue3 + Vite + Element Plus 工程）：
 
 后三页是自研 `vue-page-scope` 的接入样板，接入范式（路由参数注入、防重复加载、router-view key 隔离等）见 [`docs/admin-scope.md`](docs/admin-scope.md)。漏斗页另含「埋点流水」tab（复用 `useFunnelScope`、不新增 scope），server `tracks` 接口经 Codex 二审通过后落地。
 
-### 页面截图
+### 端到端截图导览
 
-**报名记录 · schema 快照分组**（核心价值）—— 同一活动改字段后，历史报名按各自 snapshot 渲染：当前 schema 组有「邮箱」列、历史 schema 组没有，互不串味。
+**1. 活动列表 · 运营入口** —— 后台总览活动状态、字段数与操作入口，活动编辑 / 报名记录 / 漏斗分析从这里进入。
 
-![报名记录 - schema 快照分组](docs/images/applications-schema-groups.webp)
+![活动列表](docs/images/activity-list.webp)
 
-**漏斗分析** —— UV 漏斗 + 纯 CSS 转化条 + 失败原因 Top5（数字 + 百分比，不引图表库）。
-
-![漏斗分析](docs/images/funnel.webp)
-
-**埋点流水** —— 漏斗页的「埋点流水」tab：事件时间线 + payload，按事件类型着色。
-
-![埋点流水](docs/images/funnel-tracks.webp)
-
-**活动编辑 · schema 配置** —— 字段 key / label / type / required / options 配置，是 schema-driven 链路的源头。
+**2. 活动编辑 · schema 源头** —— 字段 key / label / type / required / options 配置，是 schema-driven 链路的源头；右侧摘要面板把渲染端、路径和 snapshot 策略显式露出。
 
 ![活动编辑 - 字段配置](docs/images/activity-edit.webp)
 
-**活动列表** —— 后台总览，状态标签 + 各页入口。
+**3. 报名记录 · schema 快照分组**（核心价值）—— 同一活动改字段后，历史报名按各自 snapshot 渲染：当前 schema 组有「邮箱」列、历史 schema 组没有，互不串味。
 
-![活动列表](docs/images/activity-list.webp)
+![报名记录 - schema 快照分组](docs/images/applications-schema-groups.webp)
+
+**4. 漏斗分析 · 业务口径** —— UV 漏斗 + 纯 CSS 转化条 + 失败原因 Top5（数字 + 百分比，不引图表库），回答「哪里掉人」。
+
+![漏斗分析](docs/images/funnel.webp)
+
+**5. 埋点流水 · 原始证据** —— 漏斗页的「埋点流水」tab：事件时间线 + payload，按事件类型着色，回答「具体怎么掉」。
+
+![埋点流水](docs/images/funnel-tracks.webp)
 
 ## 11. 本地启动
 
@@ -196,7 +196,7 @@ cd admin
 npm install
 # 首次需接入自研 vue-page-scope（本地 junction，详见 docs/handoff.md）：
 #   cmd /c mklink /J admin\node_modules\vue-page-scope D:\VSCode\vue-page-scope
-npm run dev               # http://localhost:5173，/api 代理到 server :3000
+npm run dev               # 默认 http://localhost:5173；若端口被占用，Vite 会自动顺延
 
 # miniapp（uni-app，另开终端）
 cd miniapp
@@ -220,12 +220,31 @@ npm test            # 跑 server 核心 spec
 它属于最后的作品展示层，等核心架构稳定后再做一个轻量在线 demo（或录屏兜底）。
 详见 [`docs/decisions.md`](docs/decisions.md) 「决策 — 云部署后置」。
 
-## 14. 后续路线图
+## 14. 演进路线：v0.1 → v0.2
 
-1. 补 admin 埋点流水 tab（需 server `tracks` 接口，契约已锁、待 Codex 二审）。
-2. 沿 `activity-add-field` 模板沉淀更多 AI Skill。
-3. 视情况把护栏从检测层升到 git hook / CI 强制层（独立决策）。
-4. 主链路稳定后，做轻量云部署 demo 或录屏兜底。
+**v0.1 Enhanced：主链路闭环**
+
+- 后台配置活动 schema，服务端落库并做二次校验。
+- 小程序按 schema 动态渲染活动首页与报名表单。
+- 报名写入 `fieldsSnapshotJson + schemaHash`，历史数据按提交时 schema 解释。
+- 行为埋点聚合为漏斗，失败原因用低基数 reason 分组。
+- `vue-page-scope` 接入 admin 三个复杂页与 miniapp apply 页，uni-app spike 结论为 Pass。
+
+**v0.1.1：展示层与可讲述性补强**
+
+- admin 四页统一成浅灰工作台 + 深色 Hero + dashboard-card 的视觉系统。
+- 报名记录页强化 schema 分组、diff chip、等宽 schemaHash，突出「历史数据不串味」。
+- 漏斗页补齐埋点流水 tab，复用 `useFunnelScope`，不新增 scope。
+- README 截图更新为当前 UI，按「配置 → 渲染 → 回流 → 分析」重排叙事。
+
+**v0.2 Roadmap（记录方向，不在 v0.1 偷做）**
+
+- schema editor registry：把 admin editor、miniapp renderer、server validator 演进成三端 contract。
+- 字段拖拽排序、活动模板复用、后台预览模式。
+- 报名审核流、真实微信登录、服务端幂等 `clientSubmitId`。
+- page-scope keyed instance / 并发多实例、page-scope-uniapp adapter 独立发包。
+- 沿 `activity-add-field` 模板沉淀更多 AI Skill，并视情况把护栏从检测层升到 git hook / CI 强制层。
+- 主链路稳定后，再做轻量云部署 demo 或录屏兜底。
 
 ---
 
